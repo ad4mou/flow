@@ -10,8 +10,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
     // Library
     case toggleFavourite, addToQuickPlaylist1, addToQuickPlaylist2
     // Navigation
-    case quickSearch, filter, jumpToCurrent, goToLibrary, goToMainPlaylist, goToFavourites
-    case playSelection, refreshLibrary, toggleSidebar, showWindow
+    case quickSearch, showQueue, toggleFloatingPlayer, filter, jumpToCurrent, toggleNowPlaying
+    case goHome, goToLibrary, goToMainPlaylist, goToFavourites
+    case selectNextRow, selectPreviousRow, playSelection, refreshLibrary, toggleSidebar, showWindow
 
     var id: String { rawValue }
 
@@ -28,8 +29,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
             .playback
         case .toggleFavourite, .addToQuickPlaylist1, .addToQuickPlaylist2:
             .library
-        case .quickSearch, .filter, .jumpToCurrent, .goToLibrary, .goToMainPlaylist, .goToFavourites,
-             .playSelection, .refreshLibrary, .toggleSidebar, .showWindow:
+        case .quickSearch, .showQueue, .toggleFloatingPlayer, .filter, .jumpToCurrent, .toggleNowPlaying, .goHome, .goToLibrary,
+             .goToMainPlaylist, .goToFavourites, .selectNextRow, .selectPreviousRow, .playSelection,
+             .refreshLibrary, .toggleSidebar, .showWindow:
             .navigation
         }
     }
@@ -50,10 +52,16 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
         case .toggleFavourite: "Favourite Current Song"
         case .addToQuickPlaylist1: "Add Current Song to “\(settings.quickPlaylist1)”"
         case .addToQuickPlaylist2: "Add Current Song to “\(settings.quickPlaylist2)”"
-        case .quickSearch: "Quick Search"
+        case .quickSearch: "Search (Songs, Artists, Playlists)"
+        case .showQueue: "Show Queue (Up Next)"
+        case .toggleFloatingPlayer: "Floating Mini Player"
         case .filter: "Filter Current List"
         case .jumpToCurrent: "Jump to Current Song"
-        case .goToLibrary: "Go to Library"
+        case .toggleNowPlaying: "Now Playing (Full Screen)"
+        case .goHome: "Go Home"
+        case .goToLibrary: "Go to All Songs in Library"
+        case .selectNextRow: "Select Next Song"
+        case .selectPreviousRow: "Select Previous Song"
         case .goToMainPlaylist: "Go to “\(settings.mainPlaylist)”"
         case .goToFavourites: "Go to “\(settings.favouritesPlaylist)”"
         case .playSelection: "Play Selected Song"
@@ -88,15 +96,21 @@ extension ShortcutAction {
         .toggleFavourite: .init(app: KeyCombo("l", command: true), global: KeyCombo("l", option: true, control: true)),
         .addToQuickPlaylist1: .init(app: KeyCombo("g", command: true, shift: true), global: KeyCombo("g", option: true, control: true)),
         .addToQuickPlaylist2: .init(app: KeyCombo("w", command: true, shift: true), global: KeyCombo("w", option: true, control: true)),
-        .quickSearch: .init(app: KeyCombo("k", command: true)),
+        .quickSearch: .init(app: KeyCombo("k", command: true), global: KeyCombo("k", option: true)),
+        .showQueue: .init(app: KeyCombo("u", command: true), global: KeyCombo("q", option: true, control: true)),
+        .toggleFloatingPlayer: .init(app: KeyCombo("p", command: true, option: true), global: KeyCombo("a", control: true)),
         .filter: .init(app: KeyCombo("f", command: true)),
         .jumpToCurrent: .init(app: KeyCombo("j", command: true)),
+        .toggleNowPlaying: .init(app: KeyCombo("p", command: true)),
+        .goHome: .init(app: KeyCombo("0", command: true)),
         .goToLibrary: .init(app: KeyCombo("1", command: true)),
         .goToMainPlaylist: .init(app: KeyCombo("2", command: true)),
         .goToFavourites: .init(app: KeyCombo("3", command: true)),
+        .selectNextRow: .init(app: KeyCombo("down")),
+        .selectPreviousRow: .init(app: KeyCombo("up")),
         .playSelection: .init(app: KeyCombo("return")),
         .refreshLibrary: .init(app: KeyCombo("r", command: true)),
-        .toggleSidebar: .init(app: KeyCombo("s", command: true, control: true)),
+        .toggleSidebar: .init(app: KeyCombo("b", command: true)),
         .showWindow: .init(global: KeyCombo("m", option: true, control: true)),
     ]
 }

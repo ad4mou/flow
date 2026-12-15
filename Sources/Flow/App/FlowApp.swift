@@ -7,18 +7,16 @@ struct FlowApp: App {
 
     var body: some Scene {
         Window("Flow", id: "main") {
-            ContentView()
-                .environment(model)
-                .frame(minWidth: 760, minHeight: 460)
+            RootView(model: model)
+                .frame(minWidth: 340, minHeight: 300)
                 .background(WindowOpener(model: model))
         }
-        .defaultSize(width: 1100, height: 700)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1280, height: 820)
+        .windowStyle(.hiddenTitleBar)
         .commands { FlowCommands(model: model) }
 
         Settings {
-            SettingsView()
-                .environment(model)
+            SettingsView(model: model)
         }
 
         MenuBarExtra(isInserted: Binding(
@@ -27,8 +25,7 @@ struct FlowApp: App {
             // re-renders the scene, which calls this setter again.
             set: { if model.settings.showMenuBarPlayer != $0 { model.settings.showMenuBarPlayer = $0 } }
         )) {
-            MiniPlayerView()
-                .environment(model)
+            MiniPlayerView(model: model)
         } label: {
             Image(systemName: model.player.isPlaying ? "music.note" : "music.note.list")
         }
@@ -42,6 +39,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+    }
+
+    /// `flow://…` links (see `AppModel.handle(url:)`).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach(model.handle(url:))
     }
 
     /// Keep running (menu bar player, global shortcuts) after the window closes.
@@ -69,10 +71,12 @@ struct FlowCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .sidebar) {
             item(.toggleSidebar)
+            item(.toggleNowPlaying)
             item(.quickSearch)
             item(.filter)
             item(.jumpToCurrent)
             Divider()
+            item(.goHome)
             item(.goToLibrary)
             item(.goToMainPlaylist)
             item(.goToFavourites)

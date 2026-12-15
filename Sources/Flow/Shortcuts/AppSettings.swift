@@ -18,6 +18,10 @@ struct AppSettings: Codable, Equatable, Sendable {
     var hiddenPlaylists: [String] = ["Music Videos"]
     var showMenuBarPlayer = true
 
+    var theme = ThemeSettings()
+    /// Custom playlist covers, keyed by playlist persistent ID.
+    var playlistStyles: [String: PlaylistStyle] = [:]
+
     init() {}
 
     func binding(for action: ShortcutAction) -> ShortcutBinding {
@@ -39,6 +43,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         quickPlaylist2 = try c.decodeIfPresent(String.self, forKey: .quickPlaylist2) ?? d.quickPlaylist2
         hiddenPlaylists = try c.decodeIfPresent([String].self, forKey: .hiddenPlaylists) ?? d.hiddenPlaylists
         showMenuBarPlayer = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarPlayer) ?? d.showMenuBarPlayer
+        theme = try c.decodeIfPresent(ThemeSettings.self, forKey: .theme) ?? d.theme
+        playlistStyles = try c.decodeIfPresent([String: PlaylistStyle].self, forKey: .playlistStyles) ?? d.playlistStyles
     }
 
     // MARK: Disk

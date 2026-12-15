@@ -58,8 +58,11 @@ enum MusicController {
 
     // MARK: Playing things
 
-    /// Plays `trackID` in the context of `playlistID`, so playback continues
-    /// through that playlist afterwards. Pass `nil` to use the whole library.
+    /// Plays one track, found via `playlistID` (nil = the whole library).
+    ///
+    /// Music only queues *that one track* when a script plays a track: "next
+    /// track" does nothing and playback stops at its end. Flow therefore keeps
+    /// its own queue for this case (see `PlaybackQueue`).
     static func play(trackID: String, in playlistID: String?) async throws {
         try await tell("""
             set p to \(playlistReference(playlistID))
@@ -93,13 +96,31 @@ enum MusicController {
         return result == "true"
     }
 
+    /// Sets `favorited` on any track; returns the new value.
+    @discardableResult
+    static func setFavourite(_ favourited: Bool, trackID: String) async throws -> Bool {
+        let result = try await tell("""
+            set t to first track of library playlist 1 whose persistent ID is \(trackID.appleScriptQuoted)
+            if \(favourited) then set favorited of t to false
+            set favorited of t to \(favourited)
+            return favorited of t as text
+            """)
+        return result == "true"
+    }
+
     enum AddResult { case added, alreadyThere }
 
     /// Adds the current track to a user playlist unless it is already in it.
     static func addCurrentTrack(toPlaylist playlistID: String) async throws -> AddResult {
+        let trackID = try await tell("return persistent ID of current track")
+        return try await add(trackID: trackID, toPlaylist: playlistID)
+    }
+
+    /// Adds any library track to a user playlist unless it is already in it.
+    static func add(trackID: String, toPlaylist playlistID: String) async throws -> AddResult {
         let result = try await tell("""
             set target to \(playlistReference(playlistID))
-            set trackID to persistent ID of current track
+            set trackID to \(trackID.appleScriptQuoted)
             if (count of (tracks of target whose persistent ID is trackID)) > 0 then return "exists"
             set libraryTrack to first track of library playlist 1 whose persistent ID is trackID
             duplicate libraryTrack to target
@@ -161,6 +182,17 @@ enum MusicController {
             tell application "Music"
                 if (count of artworks of current track) is 0 then return missing value
                 return data of artwork 1 of current track
+            end tell
+            """)
+    }
+
+    /// Raw image data of any track's first artwork, if any.
+    static func artworkData(trackID: String) async throws -> Data? {
+        try await runner.runData("""
+            tell application "Music"
+                set t to first track of library playlist 1 whose persistent ID is \(trackID.appleScriptQuoted)
+                if (count of artworks of t) is 0 then return missing value
+                return data of artwork 1 of t
             end tell
             """)
     }

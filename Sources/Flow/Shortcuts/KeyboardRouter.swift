@@ -11,12 +11,19 @@ final class KeyboardRouter {
     private var monitor: Any?
     private var lookup: [KeyCombo: ShortcutAction] = [:]
     private let perform: (ShortcutAction) -> Void
+    /// Whether list navigation keys (arrows, Return) should drive the song list.
+    private let isListFocused: () -> Bool
+    /// Called with the typed text when a letter is typed with nothing focused.
+    private let typeToSearch: (String) -> Bool
 
     /// While set (e.g. a shortcut recorder is listening), keys go there instead.
     var captureHandler: ((NSEvent) -> Bool)?
 
-    init(perform: @escaping (ShortcutAction) -> Void) {
+    init(perform: @escaping (ShortcutAction) -> Void, isListFocused: @escaping () -> Bool,
+         typeToSearch: @escaping (String) -> Bool) {
         self.perform = perform
+        self.isListFocused = isListFocused
+        self.typeToSearch = typeToSearch
     }
 
     func update(settings: AppSettings) {
@@ -41,12 +48,32 @@ final class KeyboardRouter {
     /// Returns true if the event was consumed.
     private func handle(_ event: NSEvent) -> Bool {
         if let captureHandler { return captureHandler(event) }
-        guard let combo = KeyCombo(event: event), let action = lookup[combo] else { return false }
+        // Esc closes the search bar or mini player.
+        if event.keyCode == 53, let panel = event.window as? FloatingPanel, let onEscape = panel.onEscape {
+            onEscape()
+            return true
+        }
+        guard let combo = KeyCombo(event: event) else { return false }
+        guard let action = lookup[combo] else { return startTypeToSearch(event, combo: combo) }
         if !combo.hasModifiers && Self.isEditingText(in: event.window) { return false }
-        // Return is only meaningful for the track list; let other controls have it.
-        if action == .playSelection && !(event.window?.firstResponder is NSTableView) { return false }
+        // Keys in other windows (Settings) and plain list-navigation keys while a
+        // palette is open belong to those views.
+        if event.window?.identifier?.rawValue.contains("Settings") == true && !combo.hasModifiers { return false }
+        let listActions: Set<ShortcutAction> = [.selectNextRow, .selectPreviousRow, .playSelection]
+        if listActions.contains(action) && !isListFocused() { return false }
         perform(action)
         return true
+    }
+
+    /// Typing a letter or digit with no text field focused opens quick search
+    /// with that letter, so you can just start typing a song name.
+    private func startTypeToSearch(_ event: NSEvent, combo: KeyCombo) -> Bool {
+        guard !combo.hasModifiers, !Self.isEditingText(in: event.window),
+              event.window?.identifier?.rawValue.contains("Settings") != true,
+              let text = event.characters, text.count == 1,
+              text.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) })
+        else { return false }
+        return typeToSearch(text)
     }
 
     private static func isEditingText(in window: NSWindow?) -> Bool {

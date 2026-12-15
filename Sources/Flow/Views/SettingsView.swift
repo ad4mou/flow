@@ -1,20 +1,178 @@
 import SwiftUI
 
 struct SettingsView: View {
+    let model: AppModel
+
     var body: some View {
         TabView {
-            ShortcutsSettings()
+            AppearanceSettings(model: model)
+                .tabItem { Label("Appearance", systemImage: "paintpalette") }
+            ShortcutsSettings(model: model)
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-            GeneralSettings()
+            GeneralSettings(model: model)
                 .tabItem { Label("General", systemImage: "gearshape") }
         }
-        .frame(width: 640, height: 600)
+        .frame(width: 680, height: 640)
+        .tint(model.palette.accentColor)
     }
 }
 
+// MARK: - Appearance
+
+private struct AppearanceSettings: View {
+    let model: AppModel
+
+    var body: some View {
+        let theme = model.settings.theme
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                section("Theme") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+                        ForEach(ThemePreset.all) { preset in
+                            ThemeCard(preset: preset, selected: theme.presetID == preset.id,
+                                      livePalette: model.palette) {
+                                update { $0.presetID = preset.id }
+                            }
+                        }
+                    }
+                    Text("“Album” repaints the whole app with the colours of the song that's playing.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                section("Accent Colour") {
+                    HStack(spacing: 10) {
+                        swatch(nil, selected: theme.accentHex == nil)
+                        ForEach(AccentSwatches.all, id: \.self) { hex in
+                            swatch(hex, selected: theme.accentHex == hex)
+                        }
+                        ColorPicker("", selection: Binding(
+                            get: { theme.accentHex.map { RGB(hex: $0).color } ?? model.palette.accentColor },
+                            set: { color in update { $0.accentHex = RGB(color).hex } }
+                        ), supportsOpacity: false)
+                        .labelsHidden()
+                        .help("Custom colour")
+                    }
+                }
+
+                section("Background") {
+                    Toggle("Animate background", isOn: bind(\.animatedBackground))
+                    HStack {
+                        Text("Calm")
+                        Slider(value: bind(\.vividness), in: 0...1)
+                        Text("Vivid")
+                    }
+                    .font(.callout)
+                }
+
+                section("Style") {
+                    Picker("Appearance", selection: bind(\.appearance)) {
+                        Text("Dark").tag(ThemeSettings.Appearance.dark)
+                        Text("Light").tag(ThemeSettings.Appearance.light)
+                        Text("System").tag(ThemeSettings.Appearance.system)
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Font", selection: bind(\.fontStyle)) {
+                        Text("Rounded").tag(ThemeSettings.FontStyle.rounded)
+                        Text("Standard").tag(ThemeSettings.FontStyle.standard)
+                        Text("Serif").tag(ThemeSettings.FontStyle.serif)
+                        Text("Mono").tag(ThemeSettings.FontStyle.mono)
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Song rows", selection: bind(\.density)) {
+                        Text("Compact").tag(ThemeSettings.Density.compact)
+                        Text("Comfortable").tag(ThemeSettings.Density.comfortable)
+                        Text("Roomy").tag(ThemeSettings.Density.roomy)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Show album art in song lists", isOn: bind(\.showArtworkInList))
+                }
+
+                Text("Tip: right-click any playlist in the sidebar → Customise Cover… to give it a symbol, emoji or colour.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(24)
+        }
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            content()
+        }
+    }
+
+    private func swatch(_ hex: String?, selected: Bool) -> some View {
+        Button { update { $0.accentHex = hex } } label: {
+            ZStack {
+                if let hex {
+                    Circle().fill(RGB(hex: hex).color)
+                } else {
+                    Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red],
+                                                  center: .center))
+                    Text("A").font(.caption2.weight(.black)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .overlay(Circle().strokeBorder(.primary, lineWidth: selected ? 2 : 0).padding(-3))
+        }
+        .buttonStyle(.plain)
+        .help(hex == nil ? "Automatic (from theme or album)" : hex!)
+    }
+
+    private func bind<T>(_ keyPath: WritableKeyPath<ThemeSettings, T>) -> Binding<T> {
+        Binding(get: { model.settings.theme[keyPath: keyPath] },
+                set: { value in update { $0[keyPath: keyPath] = value } })
+    }
+
+    private func update(_ change: (inout ThemeSettings) -> Void) {
+        var theme = model.settings.theme
+        change(&theme)
+        withAnimation(.easeInOut(duration: 0.4)) { model.settings.theme = theme }
+    }
+}
+
+/// A small live preview of a theme's gradient.
+private struct ThemeCard: View {
+    let preset: ThemePreset
+    let selected: Bool
+    let livePalette: Palette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottomLeading) {
+                    let colors = preset.isDynamic ? livePalette.colors : preset.colors
+                    MeshGradient(width: 2, height: 2, points: [[0, 0], [1, 0], [0, 1], [1, 1]],
+                                 colors: colors.prefix(4).map(\.color))
+                    if preset.isDynamic {
+                        Image(systemName: "sparkles").foregroundStyle(.white).padding(8)
+                    }
+                    Circle().fill(preset.isDynamic ? livePalette.accent.color : preset.accent.color)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.5))
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .frame(height: 70)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.1)),
+                                  lineWidth: selected ? 3 : 1))
+                Text(preset.name).font(.callout.weight(selected ? .bold : .regular))
+            }
+        }
+        .buttonStyle(PressableStyle())
+    }
+}
+
+// MARK: - Shortcuts
+
 /// Every action with its in-app and global shortcut, each rebindable.
 private struct ShortcutsSettings: View {
-    @Environment(AppModel.self) private var model
+    let model: AppModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +180,7 @@ private struct ShortcutsSettings: View {
                 ForEach(ShortcutAction.Group.allCases, id: \.self) { group in
                     Section(group.rawValue) {
                         ForEach(ShortcutAction.allCases.filter { $0.group == group }) { action in
-                            ShortcutRow(action: action)
+                            ShortcutRow(model: model, action: action)
                         }
                     }
                 }
@@ -43,17 +201,17 @@ private struct ShortcutsSettings: View {
 }
 
 private struct ShortcutRow: View {
-    @Environment(AppModel.self) private var model
+    let model: AppModel
     let action: ShortcutAction
 
     var body: some View {
         let binding = model.settings.binding(for: action)
         LabeledContent {
             HStack(spacing: 8) {
-                ShortcutRecorder(combo: binding.app, conflict: conflict(binding.app, global: false)) { combo in
+                ShortcutRecorder(model: model, combo: binding.app, conflict: conflict(binding.app, global: false)) { combo in
                     update { $0.app = combo }
                 }
-                ShortcutRecorder(combo: binding.global, conflict: conflict(binding.global, global: true),
+                ShortcutRecorder(model: model, combo: binding.global, conflict: conflict(binding.global, global: true),
                                  placeholder: "Anywhere…") { combo in
                     update { $0.global = combo }
                 }
@@ -90,7 +248,7 @@ private struct ShortcutRow: View {
 
 /// A button that shows a shortcut and records a new one when clicked.
 struct ShortcutRecorder: View {
-    @Environment(AppModel.self) private var model
+    let model: AppModel
     let combo: KeyCombo?
     var conflict: String?
     var placeholder = "In Flow…"
@@ -142,18 +300,18 @@ struct ShortcutRecorder: View {
     }
 }
 
+// MARK: - General
+
 private struct GeneralSettings: View {
-    @Environment(AppModel.self) private var model
+    let model: AppModel
 
     var body: some View {
-        @Bindable var model = model
-
         Form {
             Section {
-                playlistPicker("Shuffle playlist", selection: $model.settings.mainPlaylist)
-                playlistPicker("Favourites playlist", selection: $model.settings.favouritesPlaylist)
-                playlistPicker("Quick-add playlist 1", selection: $model.settings.quickPlaylist1, editableOnly: true)
-                playlistPicker("Quick-add playlist 2", selection: $model.settings.quickPlaylist2, editableOnly: true)
+                playlistPicker("Shuffle playlist", \.mainPlaylist)
+                playlistPicker("Favourites playlist", \.favouritesPlaylist)
+                playlistPicker("Quick-add playlist 1", \.quickPlaylist1, editableOnly: true)
+                playlistPicker("Quick-add playlist 2", \.quickPlaylist2, editableOnly: true)
             } header: {
                 Text("Playlists")
             } footer: {
@@ -175,7 +333,10 @@ private struct GeneralSettings: View {
             }
 
             Section("Menu Bar") {
-                Toggle("Show menu bar player", isOn: $model.settings.showMenuBarPlayer)
+                Toggle("Show menu bar player", isOn: Binding(
+                    get: { model.settings.showMenuBarPlayer },
+                    set: { model.settings.showMenuBarPlayer = $0 }
+                ))
             }
 
             Section("Files") {
@@ -190,12 +351,17 @@ private struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
-    private func playlistPicker(_ title: String, selection: Binding<String>, editableOnly: Bool = false) -> some View {
+    private func playlistPicker(_ title: String, _ keyPath: WritableKeyPath<AppSettings, String>,
+                                editableOnly: Bool = false) -> some View {
         let names = model.playlists
             .filter { editableOnly ? $0.isEditable : ($0.kind != .library && !$0.isFolder) }
             .map(\.name)
-        let options = names.contains(selection.wrappedValue) ? names : [selection.wrappedValue] + names
-        return Picker(title, selection: selection) {
+        let current = model.settings[keyPath: keyPath]
+        let options = names.contains(current) ? names : [current] + names
+        return Picker(title, selection: Binding(
+            get: { model.settings[keyPath: keyPath] },
+            set: { model.settings[keyPath: keyPath] = $0 }
+        )) {
             ForEach(options, id: \.self) { Text($0).tag($0) }
         }
     }

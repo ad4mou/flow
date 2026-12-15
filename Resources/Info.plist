@@ -24,6 +24,17 @@
 	<string>public.app-category.music</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.adamdamou.flow</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>flow</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Flow controls the Music app to read your library and play your songs.</string>
 </dict>
