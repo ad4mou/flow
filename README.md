@@ -175,3 +175,13 @@ Sources/Flow/
 - In AppleScript, `st` and `before` are reserved, so the scripts avoid them as variable names.
 
 Logs: `log stream --predicate 'subsystem == "com.adamdamou.flow"' --level debug`
+
+
+<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 17 39@2x" src="https://github.com/user-attachments/assets/14614d4f-2e01-42bf-a0ca-a8671b7787f0" />
+<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 19 03@2x" src="https://github.com/user-attachments/assets/459a7ac0-38ad-402b-a3c3-689ca247dcb0" />
+<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 19 17@2x" src="https://github.com/user-attachments/assets/cb8fedd2-29c3-4339-879d-7941846f7fef" />
+
+
+
+
+
