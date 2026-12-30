@@ -24,7 +24,7 @@ BODY="$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "pr
 RESPONSE="$(mktemp)"
 trap 'rm -f "$RESPONSE"' EXIT
 
-curl -sS https://api.openai.com/v1/images/generations \
+curl -sS --http1.1 https://api.openai.com/v1/images/generations \
     -K - \
     -H "Content-Type: application/json" \
     -d "$BODY" \

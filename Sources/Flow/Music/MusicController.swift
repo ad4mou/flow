@@ -32,6 +32,7 @@ enum MusicController {
     // MARK: Transport
 
     static func playPause() async throws { try await tell("playpause") }
+    static func stop() async throws { try await tell("stop") }
     static func next() async throws { try await tell("next track") }
     /// Restarts the current track, or goes back if already near its start.
     static func previous() async throws { try await tell("back track") }

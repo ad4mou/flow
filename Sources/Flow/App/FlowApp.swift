@@ -10,6 +10,7 @@ struct FlowApp: App {
             RootView(model: model)
                 .frame(minWidth: 340, minHeight: 300)
                 .background(WindowOpener(model: model))
+                .background(MainWindowReader(model: model))
         }
         .defaultSize(width: 1280, height: 820)
         .windowStyle(.hiddenTitleBar)
@@ -39,11 +40,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+        // SwiftUI can turn Flow back into a regular Dock app while it sets up.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            hideDockIcon()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if model.mainWindow != nil { hideDockIcon() }
+    }
+
+    private func hideDockIcon() {
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
     }
 
     /// `flow://…` links (see `AppModel.handle(url:)`).
     func application(_ application: NSApplication, open urls: [URL]) {
         urls.forEach(model.handle(url:))
+    }
+
+    /// Flow has no Dock icon (see `WindowOpener`), so opening it again from
+    /// Raycast/Spotlight/Finder is how you bring the window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        model.showWindow()
+        return false
     }
 
     /// Keep running (menu bar player, global shortcuts) after the window closes.
@@ -59,6 +80,36 @@ private struct WindowOpener: View {
     var body: some View {
         Color.clear.onAppear {
             model.openMainWindow = { openWindow(id: "main") }
+            // No Dock icon: Music already has one. Done here, once the window
+            // exists (launching as an accessory app stops SwiftUI from
+            // creating it), and re-activated so the window keeps focus.
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
+                NSApp.activate()
+            }
+        }
+    }
+}
+
+/// Tells the model which NSWindow is the main window, so it can focus it
+/// reliably (instead of guessing from window identifiers).
+private struct MainWindowReader: NSViewRepresentable {
+    let model: AppModel
+
+    func makeNSView(context: Context) -> NSView { Reader(model: model) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class Reader: NSView {
+        let model: AppModel
+        init(model: AppModel) {
+            self.model = model
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { MainActor.assumeIsolated { model.mainWindow = window } }
         }
     }
 }

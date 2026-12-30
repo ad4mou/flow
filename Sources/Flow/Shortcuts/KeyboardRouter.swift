@@ -13,6 +13,8 @@ final class KeyboardRouter {
     private let perform: (ShortcutAction) -> Void
     /// Whether list navigation keys (arrows, Return) should drive the song list.
     private let isListFocused: () -> Bool
+    /// Esc in the main window (closes what's on top); false if nothing to close.
+    private let escape: () -> Bool
     /// Called with the typed text when a letter is typed with nothing focused.
     private let typeToSearch: (String) -> Bool
 
@@ -20,9 +22,10 @@ final class KeyboardRouter {
     var captureHandler: ((NSEvent) -> Bool)?
 
     init(perform: @escaping (ShortcutAction) -> Void, isListFocused: @escaping () -> Bool,
-         typeToSearch: @escaping (String) -> Bool) {
+         escape: @escaping () -> Bool, typeToSearch: @escaping (String) -> Bool) {
         self.perform = perform
         self.isListFocused = isListFocused
+        self.escape = escape
         self.typeToSearch = typeToSearch
     }
 
@@ -51,6 +54,12 @@ final class KeyboardRouter {
         // Esc closes the search bar or mini player.
         if event.keyCode == 53, let panel = event.window as? FloatingPanel, let onEscape = panel.onEscape {
             onEscape()
+            return true
+        }
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+           !Self.isEditingText(in: event.window),
+           event.window?.identifier?.rawValue.contains("Settings") != true,
+           escape() {
             return true
         }
         guard let combo = KeyCombo(event: event) else { return false }

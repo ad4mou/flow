@@ -27,16 +27,21 @@ struct MiniPlayerView: View {
             HStack(spacing: 8) {
                 pill(player.favorited ? "Favourited" : "Favourite", player.favorited ? "heart.fill" : "heart",
                      active: player.favorited) { model.perform(.toggleFavourite) }
-                pill(model.settings.quickPlaylist1, "plus") { model.perform(.addToQuickPlaylist1) }
-                pill(model.settings.quickPlaylist2, "plus") { model.perform(.addToQuickPlaylist2) }
+                if !model.settings.quickPlaylist1.isEmpty {
+                    pill(model.settings.quickPlaylist1, "plus") { model.perform(.addToQuickPlaylist1) }
+                }
+                if !model.settings.quickPlaylist2.isEmpty {
+                    pill(model.settings.quickPlaylist2, "plus") { model.perform(.addToQuickPlaylist2) }
+                }
             }
 
             HStack {
                 Button { model.perform(.shuffleMainPlaylist) } label: {
-                    Label("Shuffle \(model.settings.mainPlaylist)", systemImage: "shuffle")
+                    Label("Shuffle \(model.settings.mainPlaylistTitle)", systemImage: "shuffle")
                 }
                 Spacer()
                 Button("Open Flow") { model.showWindow() }
+                Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(IconButtonStyle())
             .font(.callout.weight(.medium))

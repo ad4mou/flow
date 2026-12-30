@@ -35,7 +35,7 @@ struct HomeView: View {
             Button {
                 model.perform(.shuffleMainPlaylist)
             } label: {
-                Label("Shuffle \(model.settings.mainPlaylist)", systemImage: "shuffle")
+                Label("Shuffle \(model.settings.mainPlaylistTitle)", systemImage: "shuffle")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 14)
@@ -145,7 +145,7 @@ private struct QuickTile: View {
                 Spacer(minLength: 0)
                 if hovering {
                     PlayBubble(model: model, size: 28) {
-                        Task { await model.play(playlist: playlist, shuffled: model.player.shuffle) }
+                        Task { await model.play(playlist: playlist, shuffled: true) }
                     }
                     .transition(.opacity)
                 }
@@ -173,7 +173,7 @@ private struct PlaylistCard: View {
                     .overlay(alignment: .bottomTrailing) {
                         if hovering {
                             PlayBubble(model: model, size: 34) {
-                                Task { await model.play(playlist: playlist, shuffled: model.player.shuffle) }
+                                Task { await model.play(playlist: playlist, shuffled: true) }
                             }
                             .padding(8)
                             .transition(.opacity)

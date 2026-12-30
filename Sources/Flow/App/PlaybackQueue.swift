@@ -7,12 +7,12 @@ import Foundation
 /// the song ends. So Flow remembers the list the song was started from and
 /// plays the following song itself when you press Next or the song finishes.
 ///
-/// Playing a whole playlist (Play / Shuffle buttons, "Shuffle All Songs")
-/// uses Music's own queue instead, and clears this one.
+/// Flow uses it for everything it plays (songs, playlists, artists), so Up
+/// Next is always known and can be shown, edited and skipped through.
 struct PlaybackQueue: Equatable {
     /// Playlist the songs are played through (nil = library).
     var playlistID: String?
-    /// Name shown in the UI ("Playing from Gym").
+    /// Name shown in the UI ("Playing from Running").
     var sourceName: String
     var trackIDs: [String]
     var index: Int
@@ -70,5 +70,27 @@ struct PlaybackQueue: Equatable {
     /// Inserts a song to play right after the current one.
     mutating func playNext(_ trackID: String) {
         trackIDs.insert(trackID, at: min(index + 1, trackIDs.count))
+    }
+
+    /// Removes the upcoming song at `offset` (0 = the next one).
+    mutating func removeUpcoming(at offset: Int) {
+        let position = index + 1 + offset
+        guard trackIDs.indices.contains(position) else { return }
+        trackIDs.remove(at: position)
+    }
+
+    /// Reorders upcoming songs; offsets count from the next song.
+    mutating func moveUpcoming(from source: IndexSet, to destination: Int) {
+        var upcoming = Array(self.upcoming)
+        let moving = source.map { upcoming[$0] }
+        for offset in source.reversed() { upcoming.remove(at: offset) }
+        let target = destination - source.filter { $0 < destination }.count
+        upcoming.insert(contentsOf: moving, at: min(max(0, target), upcoming.count))
+        trackIDs = Array(trackIDs.prefix(index + 1)) + upcoming
+    }
+
+    /// Drops everything after the current song.
+    mutating func clearUpcoming() {
+        trackIDs = Array(trackIDs.prefix(index + 1))
     }
 }

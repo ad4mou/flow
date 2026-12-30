@@ -49,20 +49,30 @@ final class AppModel {
     var sort: TrackSort = .playlistOrder { didSet { if oldValue != sort { recomputeVisible() } } }
     private(set) var visibleTracks: [Track] = []
 
-    /// The search panel (floating, works over any app).
+    /// The search bar. Inside Flow it opens in the main window; from another
+    /// app (⌥K) it opens as a floating panel over that app.
     var isQuickSearchPresented = false {
         didSet {
             guard oldValue != isQuickSearchPresented else { return }
             if isQuickSearchPresented {
                 quickSearchSession += 1
-                searchPanel.show()
+                if searchPlacement == .panel { searchPanel.show() }
             } else {
-                searchPanel.hide()
+                if searchPlacement == .panel {
+                    searchPanel.hide()
+                    restoreMainWindowFocus()
+                }
                 quickSearchSeed = ""
                 searchMode = .search
             }
         }
     }
+    /// Where the search bar is shown (decided each time it opens).
+    private(set) var searchPlacement = SearchPlacement.window
+    /// The queue panel on the right of the main window (⌘U).
+    var isQueueVisible = false
+    /// Flow's main window, reported by the window itself (see `MainWindowReader`).
+    @ObservationIgnored weak var mainWindow: NSWindow?
     /// Bumped each time the search panel opens, so it starts fresh.
     private(set) var quickSearchSession = 0
     /// Whether the panel shows search results or the queue (Tab switches).
@@ -85,8 +95,12 @@ final class AppModel {
     private(set) var player = PlayerState()
     /// Flow-managed queue (see `PlaybackQueue` for why).
     private(set) var queue: PlaybackQueue?
-    /// Music's state lags a moment behind a play command; ignore mismatches meanwhile.
-    @ObservationIgnored private var queueChangedAt = Date.distantPast
+    /// When the queue's current song was requested; nil once Music plays it.
+    @ObservationIgnored private var requestedAt: Date?
+    /// Changes with every play request, so a late "next song" can tell it's outdated.
+    @ObservationIgnored private var playRequest = 0
+    /// Songs in a row that wouldn't play.
+    @ObservationIgnored private var failedStarts = 0
     @ObservationIgnored let artworks = ArtworkStore()
     /// Art for the playing song (full size once loaded).
     private(set) var nowPlayingArtwork: Artwork?
@@ -97,6 +111,10 @@ final class AppModel {
     @ObservationIgnored let artistImages = ArtistImageStore()
     /// Fires just before a queued song ends, to start the next one without a gap.
     @ObservationIgnored private var advanceTask: Task<Void, Never>?
+    /// The last moments of a song: the timer must not be reset, nor Music kept busy.
+    @ObservationIgnored private var isAdvancing = false
+    /// Keeps macOS from slowing Flow's timers while it's in the background.
+    @ObservationIgnored private var backgroundActivity: NSObjectProtocol?
 
     // MARK: Theme
 
@@ -120,7 +138,15 @@ final class AppModel {
         perform: { [weak self] in self?.perform($0) },
         // Arrows and Return drive the song list only in the main window,
         // not in the search bar or the mini player.
-        isListFocused: { NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true },
+        isListFocused: { [weak self] in
+            guard let self else { return false }
+            // Not on Home or under Now Playing (no list there), and not while
+            // the queue panel's own list has the keyboard.
+            return self.isMainWindowFocused && !self.isQuickSearchPresented
+                && self.route != .home && !self.isNowPlayingPresented
+                && !(NSApp.keyWindow?.firstResponder is NSTableView)
+        },
+        escape: { [weak self] in self?.handleEscape() ?? false },
         typeToSearch: { [weak self] text in
             guard let self, !self.isQuickSearchPresented else { return false }
             self.startQuickSearch(with: text)
@@ -145,6 +171,8 @@ final class AppModel {
     }
 
     func start() {
+        backgroundActivity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Starting the next song on time")
         keyboard.update(settings: settings)
         keyboard.start()
         hotKeys.update(settings: settings)
@@ -154,9 +182,56 @@ final class AppModel {
         ) { [weak self] _ in
             Task { @MainActor in await self?.refreshPlayer() }
         }
+        // Leaving Flow closes a search left open in its window, so the next
+        // ⌥K opens a fresh one where you are.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isQuickSearchPresented, self.searchPlacement == .window else { return }
+                self.isQuickSearchPresented = false
+            }
+        }
+        // While Flow is hidden, ⌥K or ⌃A must only show their pop-up. Showing
+        // any window unhides the whole app, so the main window is put away
+        // as Flow hides (not after it reappears, which would flash it).
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willHideNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.mainWindowVisibleBeforeHide = self.mainWindow?.isVisible ?? false
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didHideNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.mainWindowVisibleBeforeHide else { return }
+                self.mainWindow?.orderOut(nil)
+                self.isMainWindowParked = true
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didUnhideNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Unhidden by you (Raycast, ⌘-Tab…), not by a pop-up: bring it back.
+                guard let self, self.isMainWindowParked,
+                      Date().timeIntervalSince(FloatingPanel.unhidingForPanelAt) > 1 else { return }
+                self.showWindow()
+            }
+        }
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Brought to the front (e.g. Raycast) after a pop-up unhid Flow:
+                // show the window that was put away.
+                guard let self, self.isMainWindowParked,
+                      !self.searchPanel.isVisible, !self.floatingPlayer.isVisible else { return }
+                self.showWindow()
+            }
             Task { @MainActor in
                 guard let self else { return }
                 await self.refreshPlayer()
@@ -175,7 +250,7 @@ final class AppModel {
         Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                await refreshPlayer()
+                if !isAdvancing { await refreshPlayer() }
             }
         }
     }
@@ -284,12 +359,15 @@ final class AppModel {
     /// (any `ShortcutAction` name).
     func handle(url: URL) {
         guard url.scheme == "flow" else { return }
+        Log.music.info("Opened link: \(url.host ?? "", privacy: .public)")
         let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         switch url.host {
         case "search":
+            // Close any open search so it reopens with the new text.
+            isQuickSearchPresented = false
             quickSearchSeed = parts?.queryItems?.first { $0.name == "q" }?.value ?? ""
-            searchMode = .search
-            isQuickSearchPresented = true
+            // Links come from Raycast/Alfred, i.e. from another app.
+            openSearch(mode: .search, forcePanel: true)
         case "queue":
             perform(.showQueue)
         case "action":
@@ -307,11 +385,78 @@ final class AppModel {
     /// Opens the type-anywhere quick search with the typed text.
     func startQuickSearch(with text: String) {
         quickSearchSeed = text
+        openSearch(mode: .search)
+    }
+
+    /// Opens the search bar: in the main window when you're using Flow,
+    /// floating over the current app otherwise.
+    func openSearch(mode: SearchMode, forcePanel: Bool = false) {
+        let placement: SearchPlacement = isMainWindowFocused && !forcePanel ? .window : .panel
+        // A search left open in a window you've since left would otherwise
+        // swallow this request.
+        if isQuickSearchPresented && (searchPlacement != placement || !isSearchOnScreen) {
+            isQuickSearchPresented = false
+        }
+        searchMode = mode
+        if isQuickSearchPresented { return }
+        searchPlacement = placement
         isQuickSearchPresented = true
+    }
+
+    /// Whether the open search bar is actually where you're looking.
+    private var isSearchOnScreen: Bool {
+        searchPlacement == .panel || isMainWindowFocused
+    }
+
+    /// The main window was put away when Flow was hidden.
+    @ObservationIgnored private var isMainWindowParked = false
+    @ObservationIgnored private var mainWindowVisibleBeforeHide = false
+
+    /// Set by RootView: a very small window shows just the player and queue.
+    @ObservationIgnored var isCompactLayout = false
+
+    /// Esc in the main window closes whatever is on top. Returns false if
+    /// there was nothing to close.
+    func handleEscape() -> Bool {
+        if isQuickSearchPresented { isQuickSearchPresented = false; return true }
+        if isNowPlayingPresented { isNowPlayingPresented = false; return true }
+        if isQueueVisible { withAnimation(.snappy(duration: 0.25)) { isQueueVisible = false }; return true }
+        return false
+    }
+
+    /// Whether you're working in Flow's main window right now.
+    var isMainWindowFocused: Bool {
+        guard NSApp.isActive, let mainWindow, mainWindow.isVisible,
+              // Without a Dock icon, Flow can count as "active" (e.g. right
+              // after a flow:// link) while its window sits behind other apps.
+              mainWindow.occlusionState.contains(.visible) else { return false }
+        // A sheet or popover of the main window counts; a floating panel doesn't.
+        return NSApp.keyWindow === mainWindow || NSApp.keyWindow?.sheetParent === mainWindow
+    }
+
+    /// After a floating panel closes while Flow is in front, give the keyboard
+    /// back to the main window, so shortcuts and clicks work straight away.
+    func restoreMainWindowFocus() {
+        guard NSApp.isActive, let mainWindow, mainWindow.isVisible, !mainWindow.isKeyWindow else { return }
+        mainWindow.makeKeyAndOrderFront(nil)
     }
 
     func playlist(named name: String) -> Playlist? {
         playlists.first { $0.name == name && !$0.isFolder }
+    }
+
+    /// The chosen favourites playlist, or Music's own (spelled by region).
+    var favouritesPlaylist: Playlist? {
+        if !settings.favouritesPlaylist.isEmpty { return playlist(named: settings.favouritesPlaylist) }
+        return playlist(named: "Favourite Songs") ?? playlist(named: "Favorite Songs")
+    }
+
+    private func open(_ playlist: Playlist?, name: String) {
+        guard let playlist else {
+            return showToast("exclamationmark.triangle", "No playlist named “\(name)”. Choose one in Settings.")
+        }
+        isNowPlayingPresented = false
+        route = .playlist(playlist.id)
     }
 
     var currentTrack: Track? { player.trackID.flatMap { tracksByID[$0] } }
@@ -378,6 +523,13 @@ final class AppModel {
         return playlists.filter { $0.kind != .library && SearchIndex.matches(query, $0.name) }
     }
 
+    /// The playlist's name starts with (or is) what was typed, e.g. "work" → "Work".
+    func isStrongPlaylistMatch(_ query: String, _ playlist: Playlist) -> Bool {
+        let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let q = fold(query.trimmingCharacters(in: .whitespaces))
+        return !q.isEmpty && fold(playlist.name).hasPrefix(q)
+    }
+
     // MARK: Player state
 
     func refreshPlayer() async {
@@ -407,30 +559,81 @@ final class AppModel {
         scheduleAdvance()
     }
 
-    /// Plays the next queued song when Music stops at the end of the current one.
+    /// Plays the next queued song when the current one ended, whether Music
+    /// stopped or its Autoplay took over (see `QueueGuard`).
     private func continueQueueIfNeeded(previous: PlayerState, now: PlayerState) async {
-        guard var queue else { return }
-        // The user played something else in Music: our queue no longer applies.
-        if let id = now.trackID, id != queue.currentID {
-            if Date().timeIntervalSince(queueChangedAt) > 3 { self.queue = nil }
+        guard let queue else { return }
+        if now.status != .stopped, now.trackID == queue.currentID {
+            requestedAt = nil
+            failedStarts = 0
             return
         }
-        let finished = now.status == .stopped && previous.status == .playing && previous.trackID == queue.currentID
-        guard finished else { return }
-        if now.repeatMode == .one, let id = queue.currentID {
+        let decision = QueueGuard.decide(
+            previous: previous, now: now, currentID: queue.currentID,
+            waitingFor: requestedAt.map { Date().timeIntervalSince($0) },
+            isInLibrary: now.trackID.map { tracksByID[$0] != nil } ?? false,
+            isMusicFrontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier == MusicController.bundleID)
+        switch decision {
+        case .keep:
+            break
+        case .abandon:
+            Log.music.notice("Queue dropped: another song was chosen in Music")
+            self.queue = nil
+        case .advance:
+            Log.music.notice("Queue continues after Music \(now.isPlaying ? "started another song" : "stopped", privacy: .public)")
+            if requestedAt != nil {
+                await skipUnplayable()
+            } else {
+                await playFollowing(repeatMode: now.repeatMode)
+            }
+        }
+    }
+
+    /// Plays what comes after the current queued song (or repeats it).
+    private func playFollowing(repeatMode: PlayerState.Repeat) async {
+        guard var queue else { return }
+        if repeatMode == .one, let id = queue.currentID {
             await playQueued(id, queue: queue)
-        } else if let next = queue.advance(repeatAll: now.repeatMode == .all) {
+        } else if let next = queue.advance(repeatAll: repeatMode == .all) {
             await playQueued(next, queue: queue)
         } else {
+            // Stop, or Music's Autoplay would carry on with its own suggestions.
+            showToast("stop.fill", "End of \(queue.sourceName)")
             self.queue = nil
+            await command { try await MusicController.stop() }
         }
     }
 
     private func playQueued(_ trackID: String, queue: PlaybackQueue) async {
         self.queue = queue
-        queueChangedAt = Date()
+        requestedAt = Date()
+        playRequest += 1
+        let request = playRequest
         player.trackID = trackID
-        await command { try await MusicController.play(trackID: trackID, in: queue.playlistID) }
+        player.position = 0
+        player.positionDate = Date()
+        player.duration = tracksByID[trackID]?.duration ?? 0
+        do {
+            try await MusicController.play(trackID: trackID, in: queue.playlistID)
+            await refreshPlayer()
+        } catch {
+            showError(error)
+            if request == playRequest { await skipUnplayable() }
+        }
+    }
+
+    /// The current queued song wouldn't play: try the next, but don't run
+    /// through the whole queue if Music itself is the problem.
+    private func skipUnplayable() async {
+        failedStarts += 1
+        guard failedStarts < 3, var next = queue, let id = next.advance(repeatAll: false) else {
+            Log.music.error("Queue dropped: songs won't play")
+            failedStarts = 0
+            requestedAt = nil
+            queue = nil
+            return
+        }
+        await playQueued(id, queue: next)
     }
 
     private func loadNowPlayingArtwork() async {
@@ -506,7 +709,7 @@ final class AppModel {
             showToast(next == .one ? "repeat.1" : "repeat", "Repeat \(next.rawValue.capitalized)")
             await command { try await MusicController.setRepeat(next) }
         case .shuffleMainPlaylist:
-            await shufflePlaylist(named: settings.mainPlaylist)
+            await shuffleMainPlaylist()
         case .toggleFavourite:
             if let id = player.trackID { await toggleFavourite(trackID: id) }
             else { showToast("exclamationmark.triangle", "Nothing is playing") }
@@ -515,15 +718,28 @@ final class AppModel {
         case .addToQuickPlaylist2:
             await addCurrentTrack(toPlaylistNamed: settings.quickPlaylist2)
         case .quickSearch:
-            if isQuickSearchPresented && searchMode == .search { isQuickSearchPresented = false; return }
-            searchMode = .search
-            isQuickSearchPresented = true
+            if isQuickSearchPresented && searchMode == .search && isSearchOnScreen {
+                isQuickSearchPresented = false
+                return
+            }
+            openSearch(mode: .search)
         case .showQueue:
-            if isQuickSearchPresented && searchMode == .queue { isQuickSearchPresented = false; return }
-            searchMode = .queue
-            isQuickSearchPresented = true
+            if isMainWindowFocused {
+                // In Flow: the queue panel in the window. (A small window
+                // already shows the queue, so there's nothing to toggle.)
+                isQuickSearchPresented = false
+                guard !isCompactLayout else { return }
+                let show = !isQueueVisible || isNowPlayingPresented
+                isNowPlayingPresented = false
+                withAnimation(.snappy(duration: 0.25)) { isQueueVisible = show }
+            } else if isQuickSearchPresented && searchMode == .queue && isSearchOnScreen {
+                isQuickSearchPresented = false
+            } else {
+                openSearch(mode: .queue)
+            }
         case .toggleFloatingPlayer:
             floatingPlayer.toggle()
+            if !floatingPlayer.isVisible { restoreMainWindowFocus() }
         case .filter:
             if route == .home { route = .songs }
             isFilterFocused = true
@@ -539,9 +755,14 @@ final class AppModel {
             isNowPlayingPresented = false
             route = .songs
         case .goToMainPlaylist:
-            if let p = playlist(named: settings.mainPlaylist) { isNowPlayingPresented = false; route = .playlist(p.id) }
+            if settings.mainPlaylist.isEmpty {
+                isNowPlayingPresented = false
+                route = .songs
+            } else {
+                open(playlist(named: settings.mainPlaylist), name: settings.mainPlaylist)
+            }
         case .goToFavourites:
-            if let p = playlist(named: settings.favouritesPlaylist) { isNowPlayingPresented = false; route = .playlist(p.id) }
+            open(favouritesPlaylist, name: settings.favouritesPlaylistTitle)
         case .selectNextRow:
             moveSelection(by: 1)
         case .selectPreviousRow:
@@ -555,7 +776,7 @@ final class AppModel {
         case .toggleSidebar:
             withAnimation(.snappy) { isSidebarHidden.toggle() }
         case .showWindow:
-            showWindow()
+            toggleWindow()
         }
     }
 
@@ -591,7 +812,9 @@ final class AppModel {
 
     /// Jumps to a song in Up Next (keeping the queue), or plays it from the library.
     func playFromQueue(trackID: String) async {
-        if var queue, let index = queue.trackIDs.firstIndex(of: trackID) {
+        // Look ahead first: the same song may also be earlier in the list.
+        if var queue, let index = queue.trackIDs[queue.index...].firstIndex(of: trackID)
+            ?? queue.trackIDs.firstIndex(of: trackID) {
             queue.index = index
             await playQueued(trackID, queue: queue)
         } else if let playlistID = player.playlistID, let playlist = playlistsByID[playlistID] {
@@ -613,41 +836,61 @@ final class AppModel {
         await playQueued(first, queue: newQueue)
     }
 
-    /// Starts the next queued song ~0.3 s before the current one ends.
-    /// Without this, Music stops at the end of each song and Flow only reacts
-    /// after the "stopped" notification, leaving a short gap.
+    /// Starts the next queued song just before the current one ends, so there's
+    /// no gap and Music's Autoplay never gets a turn.
+    ///
+    /// Asking Music for its position takes ~0.2 s (measured), so that's done
+    /// early, leaving only the play command for the last moment.
     private func scheduleAdvance() {
+        guard !isAdvancing else { return }
         advanceTask?.cancel()
         guard let queue, player.isPlaying, player.trackID == queue.currentID, player.duration > 5 else { return }
+        let checkAhead = 2.0, playAhead = 0.4
         let remaining = player.duration - player.currentPosition(at: Date())
-        guard remaining > 0.5 else { return }
-        let trackID = player.trackID
+        let request = playRequest
         advanceTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, remaining - 0.3)))
+            try? await Task.sleep(for: .seconds(max(0, remaining - checkAhead)))
             guard !Task.isCancelled, let self else { return }
-            guard let state = try? await MusicController.fetchState(),
-                  state.trackID == trackID, state.status == .playing,
-                  state.duration - state.position < 1.2,
-                  var queue = self.queue, queue.currentID == trackID
-            else { return }
-            if state.repeatMode == .one, let id = queue.currentID {
-                await self.playQueued(id, queue: queue)
-            } else if let next = queue.advance(repeatAll: state.repeatMode == .all) {
-                await self.playQueued(next, queue: queue)
+            self.isAdvancing = true
+            let state = try? await MusicController.fetchState()
+            var isDue = false
+            if let state, state.isPlaying, state.trackID == self.queue?.currentID {
+                let left = state.duration - state.currentPosition(at: Date())
+                // More left than expected (seeked, buffering): reschedule below.
+                if left < checkAhead + 1 {
+                    try? await Task.sleep(for: .seconds(max(0, left - playAhead)))
+                    // Not if you paused or jumped back meanwhile.
+                    isDue = self.player.isPlaying
+                        && self.player.duration - self.player.currentPosition(at: Date()) < checkAhead + 1
+                }
+            }
+            self.isAdvancing = false
+            guard request == self.playRequest else { return self.scheduleAdvance() }
+            if isDue, let state {
+                await self.playFollowing(repeatMode: state.repeatMode)
+            } else {
+                await self.refreshPlayer()
             }
         }
     }
 
-    func shufflePlaylist(named name: String) async {
+    /// Shuffles the playlist chosen in Settings, or the whole library.
+    func shuffleMainPlaylist() async {
+        let name = settings.mainPlaylist
+        guard !name.isEmpty else {
+            guard let first = tracks.randomElement() else { return }
+            showToast("shuffle", "Shuffling All Songs")
+            if !player.shuffle { await setShuffle(true, announce: false) }
+            return await playFromLibrary(trackID: first.id)
+        }
         guard let playlist = playlist(named: name) else {
-            showToast("exclamationmark.triangle", "No playlist named “\(name)”")
-            return
+            return showToast("exclamationmark.triangle", "No playlist named “\(name)”. Choose one in Settings.")
         }
         await play(playlist: playlist, shuffled: true)
     }
 
     func next() async {
-        if var queue, player.trackID == queue.currentID {
+        if var queue {
             if let id = queue.advance(repeatAll: player.repeatMode == .all) {
                 await playQueued(id, queue: queue)
             } else {
@@ -679,8 +922,10 @@ final class AppModel {
         if queue != nil {
             queue?.playNext(trackID)
         } else if let current = player.trackID {
-            queue = PlaybackQueue(start: current, list: [current, trackID], playlistID: nil,
-                                  sourceName: "Queue", shuffled: false)
+            // Keep what was coming up after it, so playback carries on.
+            let rest = upcomingTracks(limit: 500).map(\.id)
+            queue = PlaybackQueue(start: current, list: [current, trackID] + rest, playlistID: player.playlistID,
+                                  sourceName: playingFromName ?? "Queue", shuffled: false)
         } else {
             Task { await playFromLibrary(trackID: trackID) }
             return
@@ -702,12 +947,30 @@ final class AppModel {
     }
 
     /// Up Next: Flow's queue if active, otherwise the rest of the playing playlist.
-    var upNext: [Track] {
-        if let queue { return queue.upcoming.prefix(30).compactMap { tracksByID[$0] } }
+    var upNext: [Track] { upcomingTracks(limit: 30) }
+
+    /// Songs coming up, from Flow's queue (or Music's playlist order as a fallback).
+    func upcomingTracks(limit: Int) -> [Track] {
+        if let queue { return queue.upcoming.prefix(limit).compactMap { tracksByID[$0] } }
         guard !player.shuffle, let id = player.playlistID, let playlist = playlistsByID[id],
               let current = player.trackID, let index = playlist.trackIDs.firstIndex(of: current)
         else { return [] }
-        return playlist.trackIDs.dropFirst(index + 1).prefix(30).compactMap { tracksByID[$0] }
+        return playlist.trackIDs.dropFirst(index + 1).prefix(limit).compactMap { tracksByID[$0] }
+    }
+
+    /// Takes the song at `offset` (0 = next up) out of the queue.
+    func removeFromQueue(offset: Int) {
+        queue?.removeUpcoming(at: offset)
+    }
+
+    /// Moves queued songs (drag and drop in the queue panel).
+    func moveInQueue(from source: IndexSet, to destination: Int) {
+        queue?.moveUpcoming(from: source, to: destination)
+    }
+
+    func clearQueue() {
+        queue?.clearUpcoming()
+        showToast("xmark.circle", "Cleared Up Next")
     }
 
     var playingFromName: String? {
@@ -739,6 +1002,9 @@ final class AppModel {
     }
 
     func add(trackID: String, toPlaylistNamed name: String) async {
+        guard !name.isEmpty else {
+            return showToast("plus.circle", "Choose a quick-add playlist in Settings → General")
+        }
         guard let playlist = playlist(named: name), playlist.isEditable else {
             return showToast("exclamationmark.triangle", "No editable playlist named “\(name)”")
         }
@@ -786,11 +1052,24 @@ final class AppModel {
         Task { await command(refresh: false) { try await MusicController.reveal(trackID: trackID) } }
     }
 
+    /// Show Flow, or hide it if you're already looking at it. Raycast's
+    /// "hide/unhide app" hotkey relies on this: Flow has no Dock icon, so
+    /// Raycast never sees it as the front app and always just reopens it.
+    func toggleWindow() {
+        if isMainWindowFocused {
+            NSApp.hide(nil)
+        } else {
+            showWindow()
+        }
+    }
+
     func showWindow() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate()
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }),
-           window.isVisible {
-            window.makeKeyAndOrderFront(nil)
+        let wasParked = isMainWindowParked
+        isMainWindowParked = false
+        if let mainWindow, mainWindow.isVisible || wasParked {
+            mainWindow.makeKeyAndOrderFront(nil)
         } else {
             openMainWindow?()
         }
@@ -821,7 +1100,7 @@ final class AppModel {
     }
 
     private func updateFavouritesPlaylist(trackID: String, favourited: Bool) {
-        guard var playlist = playlist(named: settings.favouritesPlaylist) else { return }
+        guard var playlist = favouritesPlaylist else { return }
         if favourited {
             if !playlist.trackIDs.contains(trackID) { playlist.trackIDs.append(trackID) }
         } else {
@@ -847,11 +1126,13 @@ final class AppModel {
     }
 
     private func showError(_ error: Error) {
+        Log.music.error("Command failed: \(error.localizedDescription, privacy: .public)")
         showToast("exclamationmark.triangle", error.localizedDescription)
     }
 }
 
 enum SearchMode { case search, queue }
+enum SearchPlacement { case window, panel }
 
 /// Sort options for track lists.
 enum TrackSort: String, CaseIterable, Identifiable {

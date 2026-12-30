@@ -6,44 +6,67 @@ Flow doesn't play audio itself. Most library tracks are Apple Music subscription
 tracks, so Flow drives **Music.app** (kept hidden in the background) with Apple
 Events and gives it a faster UI.
 
+<img width="100%" alt="Flow’s home screen" src="https://github.com/user-attachments/assets/14614d4f-2e01-42bf-a0ca-a8671b7787f0" />
+<img width="49%" alt="Search from anywhere (⌥K)" src="https://github.com/user-attachments/assets/459a7ac0-38ad-402b-a3c3-689ca247dcb0" />
+<img width="49%" alt="Mini player (⌃A)" src="https://github.com/user-attachments/assets/cb8fedd2-29c3-4339-879d-7941846f7fef" />
+
 ## Install
 
-Needs macOS 15 or later and the Music app with your library in it.
+You need macOS 15 or later, the Music app with your library in it, and Apple's
+command line tools **version 26 or later** (free; Flow is built on your own Mac).
 
 ```sh
-xcode-select --install            # once, if you don't have the Swift tools
+xcode-select --install            # once, if you don't have the command line tools
 git clone https://github.com/ad4mou/flow.git && cd flow
-scripts/build-app.sh && open build/Flow.app
+scripts/build-app.sh install     # builds and copies Flow to /Applications
+open -a Flow
 ```
 
-Flow reads your own library and playlists. Set your shuffle, favourites and two
-quick-add playlists in Settings → General.
+On first launch, macOS asks whether Flow may control Music. Click **Allow**: that's how
+Flow reads your library and plays songs. If you said no, turn it on in System Settings →
+Privacy & Security → Automation.
+
+Flow has no Dock icon. Open it again (Spotlight, Raycast…) to bring its window back, and
+quit it with ⌘Q or in Settings.
+
+Optional: in Settings (⌘,) → General, choose which playlist the Shuffle button plays (the
+whole library by default) and up to two playlists to add songs to with one shortcut.
+
+To uninstall, quit Flow and delete `/Applications/Flow.app`,
+`~/Library/Application Support/Flow` and `~/Library/Caches/Flow`.
+
+## Privacy
+
+No account, analytics or tracking. Your library stays on your Mac. The only thing Flow looks
+up online is artist photos: it sends artist names to Apple.
 
 ## Build & run
 
 ```sh
 scripts/build-app.sh          # release build → build/Flow.app
+scripts/build-app.sh install  # …and install it in /Applications (Raycast, Spotlight)
 open build/Flow.app
 swift test                    # unit tests (search, settings, queue)
 ```
 
-The first launch asks for permission to control Music. The build script signs
-with your *Apple Development* certificate, so macOS remembers that permission
-across rebuilds. Ad-hoc signing (`SIGN_IDENTITY=-`) makes macOS ask again after every build.
+The build script signs with your *Apple Development* certificate if you have one, so macOS
+remembers the Music permission across rebuilds. Without one it signs ad hoc, which works
+too, but macOS may ask for the permission again after each rebuild.
 
 ## Use it without opening it
 
 - **Search from anywhere: ⌥K.** A Spotlight-style search bar appears over whatever
   you're doing. Type, press ↩, and the song plays. Esc or clicking elsewhere closes it.
   Inside Flow, ⌘K (or just start typing) opens the same bar.
-- **The queue: Tab** in the search bar (or ⌃⌥Q / ⌘U) shows what's coming up. Typing
+- **The queue: Tab** in the search bar (or ⌘U in Flow) shows what's coming up. Typing
   filters it, and ↩ jumps to a song.
 - **Skip without looking.** With the search field empty, ← and → skip back and forward,
-  and Space plays/pauses. ⌃⌥← / ⌃⌥→ / ⌃⌥Space work from any app.
+  and Space plays/pauses. You can add
+  global shortcuts for other actions in Settings.
 - **Mini player: ⌃A.** A quick pop-up with the cover, controls and progress. While it's
   up it has the keyboard, so every Flow shortcut works: ⌘→ / ⌘← skip, Space pauses,
-  ⌘L favourites, ⇧⌘G adds to Gym, and typing a letter starts a search. It goes away
-  on ⌃A again, Esc, a click elsewhere or switching app (e.g. your ⌥Z for Zed).
+  ⌘L favourites, ⇧⌘G adds to your quick-add playlist, and typing a letter starts a search. It goes away
+  on ⌃A again, Esc, a click elsewhere or switching app.
   Drag it where you like; it remembers.
 - **Raycast / Alfred / Shortcuts** can open these URLs:
 
@@ -56,12 +79,12 @@ across rebuilds. Ad-hoc signing (`SIGN_IDENTITY=-`) makes macOS ask again after 
 
 ## Search
 
-Results show a **Top Result** (the artist if your text starts their name, otherwise
-the best song), then **Songs**, **Artists** and **Playlists**. With nothing typed,
+Results show a **Top Result** (a playlist or artist if your text starts its name, otherwise
+the best song), then **Playlists**, **Artists** and **Songs**. With nothing typed,
 the bar shows the song that's playing (with controls), Up Next and recently added songs.
 
-Keys: ↑↓ move, ↩ plays a song or opens an artist/playlist, ⇧↩ shuffles an
-artist/playlist or plays a song next, → opens the song's artist, Tab switches to the
+Keys: ↑↓ move, ↩ plays a song, shuffles a playlist or opens an artist, ⇧↩ plays a
+song next, opens a playlist or shuffles an artist, → opens the artist or playlist, Tab switches to the
 queue, Esc closes. All in-app shortcuts (⌘L, ⇧⌘G…) work too.
 
 Matching (`Library/SearchIndex.swift`) forgives typos ("leslie" finds *Lesley*,
@@ -97,7 +120,8 @@ When a script starts a specific song, Music queues *only that song*: "next track
 does nothing and playback stops when it ends. So whenever you play a playlist, an
 artist or a song from a list, Flow keeps the list itself (`App/PlaybackQueue.swift`),
 including its own shuffle order. It starts the next song itself just before the current
-one ends, so there's no gap, and also on Next.
+one ends, so there's no gap, and also on Next. If Music's Autoplay (∞) starts a suggestion
+anyway, Flow goes back to your queue (`App/QueueGuard.swift`).
 
 ## How it stays fast
 
@@ -125,25 +149,25 @@ They are saved to `~/Library/Application Support/Flow/settings.json`.
 
 | Action | In Flow | Anywhere |
 |---|---|---|
-| Play / Pause | Space | ⌃⌥Space |
-| Next / Previous | ⌘→ / ⌘← | ⌃⌥→ / ⌃⌥← |
+| Play / Pause | Space | |
+| Next / Previous | ⌘→ / ⌘← | |
 | Skip ±10 s | ⌥→ / ⌥← | |
-| Volume up / down | ⌘↑ / ⌘↓ | ⌃⌥↑ / ⌃⌥↓ |
-| Shuffle “All Songs” | ⇧⌘S | ⌃⌥S |
+| Volume up / down | ⌘↑ / ⌘↓ | |
+| Shuffle your main playlist | ⇧⌘S | |
 | Toggle shuffle / Cycle repeat | ⌥⌘S / ⌥⌘R | |
-| Favourite current song | ⌘L | ⌃⌥L |
-| Add current song to Gym / Work | ⇧⌘G / ⇧⌘W | ⌃⌥G / ⌃⌥W |
+| Favourite current song | ⌘L | |
+| Add current song to quick-add playlist 1 / 2 | ⇧⌘G / ⇧⌘W | |
 | Search bar | ⌘K | ⌥K |
-| Queue (in the search bar) | ⌘U | ⌃⌥Q |
+| Queue | ⌘U | |
 | Mini player | ⌥⌘P | ⌃A |
 | Filter current list | ⌘F | |
 | Jump to current song | ⌘J | |
 | Now Playing (full window) | ⌘P | |
-| Home / Songs / All Songs / Favourite Songs | ⌘0 / ⌘1 / ⌘2 / ⌘3 | |
+| Home / Songs / main playlist / favourites | ⌘0 / ⌘1 / ⌘2 / ⌘3 | |
 | Move selection / play it | ↑ ↓ / Return | |
 | Refresh library | ⌘R | |
 | Show / hide sidebar | ⌘B | |
-| Show Flow window | | ⌃⌥M |
+| Show / hide Flow (not set) | | |
 
 Shortcuts without ⌘/⌥/⌃ (such as Space) are ignored while you type in a text field.
 The playlists behind “Shuffle”, “Favourites” and the two quick-add actions
@@ -154,7 +178,7 @@ are chosen by name in Settings → General.
 ```
 Sources/Flow/
   App/        FlowApp (scenes, menus, flow:// URLs), AppModel (state + every action),
-              PlaybackQueue, Panels (search bar + mini player windows), Log
+              PlaybackQueue, QueueGuard, Panels (search bar + mini player windows), Log
   Music/      ScriptRunner (NSAppleScript), MusicController (commands), LibraryReader (JXA bulk read)
   Library/    Models, SearchIndex (fuzzy search), LibraryCache, ArtworkStore (lazy art + colours),
               ArtistImageStore (Apple Music artist photos)
@@ -163,7 +187,7 @@ Sources/Flow/
   Shortcuts/  KeyCombo, ShortcutAction (+ defaults), AppSettings, KeyboardRouter, GlobalHotKeys
   Views/      Root, Background, Sidebar, Home, TrackList, NowPlayingBar, NowPlaying,
               (+ CompactPlayer), QuickSearch, FloatingPlayer, PlaylistStyleEditor,
-              MiniPlayer (menu bar), Settings, Components
+              MiniPlayer (optional menu bar player), Settings, Components
 ```
 
 ## Music.app quirks handled
@@ -175,13 +199,3 @@ Sources/Flow/
 - In AppleScript, `st` and `before` are reserved, so the scripts avoid them as variable names.
 
 Logs: `log stream --predicate 'subsystem == "com.adamdamou.flow"' --level debug`
-
-
-<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 17 39@2x" src="https://github.com/user-attachments/assets/14614d4f-2e01-42bf-a0ca-a8671b7787f0" />
-<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 19 03@2x" src="https://github.com/user-attachments/assets/459a7ac0-38ad-402b-a3c3-689ca247dcb0" />
-<img width="3024" height="1964" alt="CleanShot 2026-12-16 at 17 19 17@2x" src="https://github.com/user-attachments/assets/cb8fedd2-29c3-4339-879d-7941846f7fef" />
-
-
-
-
-

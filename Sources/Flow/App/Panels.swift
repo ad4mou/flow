@@ -29,6 +29,8 @@ final class FloatingPanel: NSPanel {
     /// switched app. Not called in the first moment after it appears.
     var onFocusLost: (() -> Void)?
     private var shownAt = Date.distantPast
+    /// When a panel last had to unhide Flow to appear (see `AppModel`).
+    static var unhidingForPanelAt = Date.distantPast
     private var resignObserver: NSObjectProtocol?
 
     /// Shows the panel and gives it the keyboard, without bringing Flow's
@@ -42,6 +44,9 @@ final class FloatingPanel: NSPanel {
             }
         }
         shownAt = Date()
+        // Showing any window unhides a hidden app, main window included.
+        // Note it, so the app can keep the main window out of the way.
+        if NSApp.isHidden { FloatingPanel.unhidingForPanelAt = Date() }
         makeKeyAndOrderFront(nil)
     }
 
@@ -95,7 +100,7 @@ final class SearchPanelController {
     /// Over Flow's window when Flow is in front, otherwise high on the current screen.
     private func position(_ panel: NSPanel) {
         let size = panel.frame.size
-        if NSApp.isActive, let main = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }) {
+        if NSApp.isActive, let main = model.mainWindow, main.isVisible {
             let f = main.frame
             panel.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.maxY - size.height - 40))
         } else if let screen = NSScreen.main?.visibleFrame {
@@ -110,7 +115,7 @@ private struct SearchPanelRoot: View {
 
     var body: some View {
         VStack {
-            if model.isQuickSearchPresented {
+            if model.isQuickSearchPresented && model.searchPlacement == .panel {
                 QuickSearchView(model: model)
                     .id(model.quickSearchSession)
             }
@@ -159,7 +164,10 @@ final class FloatingPlayerController {
         let size = NSSize(width: 340, height: 92)
         let panel = FloatingPanel(size: size, movable: true)
         panel.contentView = NSHostingView(rootView: FloatingPlayerView(model: model))
-        panel.onEscape = { [weak self] in self?.hide() }
+        panel.onEscape = { [weak self] in
+            self?.hide()
+            self?.model.restoreMainWindowFocus()
+        }
         panel.onFocusLost = { [weak self] in self?.hide() }
         // Remembers where you drag it.
         panel.setFrameAutosaveName("FlowFloatingPlayer")

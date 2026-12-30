@@ -44,6 +44,14 @@ struct RootView: View {
                         .transition(.opacity)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .animation(.easeOut(duration: 0.18), value: model.route)
+
+                        if model.isQueueVisible {
+                            QueuePanel(model: model)
+                                .frame(width: size.width < 900 ? 260 : 300)
+                                .padding([.top, .trailing], 8)
+                                .padding(.bottom, 72)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
                     }
 
                     VStack {
@@ -62,6 +70,21 @@ struct RootView: View {
                         .zIndex(1)
                 }
 
+                // ⌘K inside Flow: the search bar opens in the window.
+                if model.isQuickSearchPresented && model.searchPlacement == .window {
+                    ZStack(alignment: .top) {
+                        Color.black.opacity(0.35)
+                            .ignoresSafeArea()
+                            .onTapGesture { model.isQuickSearchPresented = false }
+                        QuickSearchView(model: model)
+                            .id(model.quickSearchSession)
+                            .frame(maxWidth: min(680, size.width))
+                            .padding(.top, size.height < 500 ? 0 : 40)
+                    }
+                    .transition(.opacity)
+                    .zIndex(2)
+                }
+
                 VStack {
                     ToastView(toast: model.toast, accent: model.palette.accentColor)
                     Spacer()
@@ -71,6 +94,8 @@ struct RootView: View {
             }
             .animation(.snappy(duration: 0.25), value: showSidebar)
             .animation(.snappy(duration: 0.25), value: compact)
+            .onChange(of: compact, initial: true) { _, compact in model.isCompactLayout = compact }
+            .animation(.easeOut(duration: 0.12), value: model.isQuickSearchPresented)
         }
         .tint(model.palette.accentColor)
         .fontDesign(theme.fontDesign)

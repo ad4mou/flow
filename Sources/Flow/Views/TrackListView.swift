@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A playlist, all songs or an artist: a header tinted with its colour, then
@@ -42,7 +43,7 @@ struct TrackListView: View {
                 }
             }
         }
-        .onChange(of: model.isFilterFocused) { _, focused in
+        .onChange(of: model.isFilterFocused, initial: true) { _, focused in
             if focused { filterFocused = true; model.isFilterFocused = false }
         }
     }
@@ -154,11 +155,12 @@ struct TrackListView: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            PlayBubble(model: model, size: 36) { playAll(shuffled: false) }
-                .help("Play")
-            Button { playAll(shuffled: true) } label: { Image(systemName: "shuffle") }
-                .buttonStyle(RoundButtonStyle(size: 30))
+            // Playing a list shuffles by default; the small button plays in order.
+            PlayBubble(model: model, size: 36, symbol: "shuffle") { playAll(shuffled: true) }
                 .help("Shuffle")
+            Button { playAll(shuffled: false) } label: { Image(systemName: "list.number") }
+                .buttonStyle(RoundButtonStyle(size: 30))
+                .help("Play in Order")
 
             Spacer()
 
@@ -168,7 +170,12 @@ struct TrackListView: View {
                 TextField("Filter", text: Binding(get: { model.filterText }, set: { model.filterText = $0 }))
                     .textFieldStyle(.plain)
                     .focused($filterFocused)
-                    .onSubmit { selectFirst() }
+                    .onSubmit {
+                        // Return: select the first match and hand the keyboard
+                        // to the list (Return again plays it).
+                        selectFirst()
+                        filterFocused = false
+                    }
                     .onKeyPress(.escape) { model.filterText = ""; filterFocused = false; return .handled }
                     .onKeyPress(.downArrow) { filterFocused = false; selectFirst(); return .handled }
                     .frame(width: narrow ? 100 : 160)
@@ -332,7 +339,12 @@ struct TrackRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { Task { await model.play(trackID: track.id) } }
-        .simultaneousGesture(TapGesture().onEnded { model.selectedTrackID = track.id })
+        .simultaneousGesture(TapGesture().onEnded {
+            model.selectedTrackID = track.id
+            // Take the keyboard back from the Filter field, so Space, arrows
+            // and Return act on the list again.
+            if NSApp.keyWindow?.firstResponder is NSTextView { NSApp.keyWindow?.makeFirstResponder(nil) }
+        })
         .contextMenu { TrackMenu(model: model, track: track) }
     }
 }

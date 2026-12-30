@@ -117,13 +117,16 @@ private struct PlaylistSidebarRow: View {
                     if isPlaying {
                         EqualizerBars(isPlaying: true, color: model.palette.accentColor, height: 12)
                     } else if playlist.isFolder && !collapsed {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .padding(6)
-                            .contentShape(Rectangle())
-                            .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
+                        Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                                .padding(6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(expanded ? "Collapse" : "Expand")
                     }
                 }
             }
@@ -132,8 +135,8 @@ private struct PlaylistSidebarRow: View {
             .help(playlist.name)
             .contextMenu {
                 if !playlist.trackIDs.isEmpty {
-                    Button("Play", systemImage: "play.fill") { Task { await model.play(playlist: playlist, shuffled: false) } }
                     Button("Shuffle", systemImage: "shuffle") { Task { await model.play(playlist: playlist, shuffled: true) } }
+                    Button("Play in Order", systemImage: "list.number") { Task { await model.play(playlist: playlist, shuffled: false) } }
                     Divider()
                 }
                 Button("Customise Cover…", systemImage: "paintpalette") { editingStyle = true }

@@ -7,7 +7,7 @@ import SwiftUI
 ///   shows what's playing, what's up next and recently added songs.
 /// - **Queue:** everything coming up; typing filters it.
 ///
-/// Keys: ↑↓ move · ↩ play/open · ⇧↩ shuffle/play next · → artist page ·
+/// Keys: ↑↓ move · ↩ play (playlists shuffle) · ⇧↩ shuffle/play next/open · → open page ·
 /// Tab queue · Esc close. With the field empty: Space play/pause, ← → previous/next.
 /// Every in-app shortcut (⌘→, ⌘L, ⇧⌘G…) works here too.
 struct QuickSearchView: View {
@@ -50,20 +50,28 @@ struct QuickSearchView: View {
 
         let artists = model.searchArtists(q, limit: 4)
         let songs = model.searchLibrary(q, limit: 40)
-        let playlists = model.searchPlaylists(q).prefix(4)
+        let playlists = Array(model.searchPlaylists(q).prefix(4))
 
         var results = Results()
-        // The artist is the top result when their name starts with what you typed.
-        if let best = artists.first, best.score >= 100 {
-            results.sections.append(Section(title: "Top Result", items: [.artist(best)], large: true))
+        // Typing a playlist's name ("work") makes it the top result: ↩ shuffles it.
+        if let best = playlists.first, model.isStrongPlaylistMatch(q, best) {
+            results.sections.append(Section(title: "Top Result", items: [.playlist(best)], large: true))
+            results.sections.append(Section(title: "Playlists", items: playlists.dropFirst().map(Item.playlist)))
+            results.sections.append(Section(title: "Artists", items: artists.map(Item.artist)))
             results.sections.append(Section(title: "Songs", items: songs.map(Item.track)))
+        // The artist is the top result when their name starts with what you typed.
+        } else if let best = artists.first, best.score >= 100 {
+            results.sections.append(Section(title: "Top Result", items: [.artist(best)], large: true))
+            results.sections.append(Section(title: "Playlists", items: playlists.map(Item.playlist)))
             results.sections.append(Section(title: "Artists", items: artists.dropFirst().map(Item.artist)))
+            results.sections.append(Section(title: "Songs", items: songs.map(Item.track)))
         } else {
             if let first = songs.first { results.sections.append(Section(title: "Top Result", items: [.track(first)], large: true)) }
-            results.sections.append(Section(title: "Songs", items: songs.dropFirst().map(Item.track)))
+            // Playlists before the (long) song list so they're never buried.
+            results.sections.append(Section(title: "Playlists", items: playlists.map(Item.playlist)))
             results.sections.append(Section(title: "Artists", items: artists.map(Item.artist)))
+            results.sections.append(Section(title: "Songs", items: songs.dropFirst().map(Item.track)))
         }
-        results.sections.append(Section(title: "Playlists", items: playlists.map(Item.playlist)))
         results.sections.removeAll { $0.items.isEmpty }
         return results
     }
@@ -123,7 +131,7 @@ struct QuickSearchView: View {
             }
             footer
         }
-        .frame(width: 640)
+        .frame(maxWidth: 640)
         .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .glassPanel(cornerRadius: 18, tint: model.palette.accentColor)
         .padding(20)
@@ -211,7 +219,7 @@ struct QuickSearchView: View {
         HStack(spacing: 14) {
             hint("↩", "Play")
             hint("⇧↩", "Shuffle / Next")
-            hint("→", "Artist")
+            hint("→", "Open")
             hint("⇥", "Queue")
             Spacer()
             hint("␣", "Pause")
@@ -251,7 +259,7 @@ struct QuickSearchView: View {
             switch flat[highlighted] {
             case .track(let track): openArtist(model.primaryArtist(of: track))
             case .artist(let artist): openArtist(artist.name)
-            case .playlist: return false
+            case .playlist(let playlist): openPlaylist(playlist)
             }
         case .left:
             guard empty else { return false }
@@ -279,13 +287,17 @@ struct QuickSearchView: View {
                 Task { await model.playFromLibrary(trackID: track.id) }
             }
         case .playlist(let playlist):
-            if shift { Task { await model.play(playlist: playlist, shuffled: true) } }
-            else {
-                model.showWindow()
-                model.isNowPlayingPresented = false
-                model.route = .playlist(playlist.id)
-            }
+            // ↩ shuffles the playlist; ⇧↩ (or →) opens its page.
+            if shift || playlist.trackIDs.isEmpty { openPlaylist(playlist); return }
+            Task { await model.play(playlist: playlist, shuffled: true) }
         }
+        close()
+    }
+
+    private func openPlaylist(_ playlist: Playlist) {
+        model.showWindow()
+        model.isNowPlayingPresented = false
+        model.route = .playlist(playlist.id)
         close()
     }
 
@@ -358,7 +370,8 @@ private struct ResultRow: View {
                 TrackArtwork(model: model, track: track, size: size)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track.name).font(.system(size: large ? 17 : 13, weight: .semibold)).lineLimit(1)
-                    Text(large ? "Song · \(track.artist)" : "\(track.artist) · \(track.album)")
+                    Text(([large ? "Song" : nil, track.artist, large ? nil : track.album] as [String?])
+                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()

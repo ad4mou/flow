@@ -7,16 +7,22 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// to their defaults, so new actions appear without breaking old files.
     var shortcuts: [String: ShortcutBinding] = [:]
 
-    /// The playlist "Shuffle …" plays (by name; resolved to an ID at runtime,
-    /// so it keeps working if Music changes IDs or iCloud moves things).
-    var mainPlaylist = "All Songs"
-    var favouritesPlaylist = "Favourite Songs"
-    var quickPlaylist1 = "Gym"
-    var quickPlaylist2 = "Work"
+    // Playlists are stored by name and resolved to an ID at runtime, so they
+    // keep working if Music changes IDs or iCloud moves things. "" = not chosen.
+
+    /// The playlist "Shuffle …" plays; "" = the whole library.
+    var mainPlaylist = ""
+    /// "" = Music's own Favourite Songs playlist.
+    var favouritesPlaylist = ""
+    var quickPlaylist1 = ""
+    var quickPlaylist2 = ""
+
+    var mainPlaylistTitle: String { mainPlaylist.isEmpty ? "All Songs" : mainPlaylist }
+    var favouritesPlaylistTitle: String { favouritesPlaylist.isEmpty ? "Favourite Songs" : favouritesPlaylist }
 
     /// Playlists hidden from the sidebar.
     var hiddenPlaylists: [String] = ["Music Videos"]
-    var showMenuBarPlayer = true
+    var showMenuBarPlayer = false
 
     var theme = ThemeSettings()
     /// Custom playlist covers, keyed by playlist persistent ID.

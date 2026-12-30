@@ -29,6 +29,11 @@ private func track(_ id: String, _ name: String, _ artist: String, _ album: Stri
         #expect(Set(index.search("nbhd")) == ["1", "4"])
     }
 
+    @Test func findsFullTitlesWithFeat() {
+        let index = SearchIndex(tracks: [track("1", "Paradise (Theme Song) [feat. Guest]", "Band")])
+        #expect(index.search("Paradise (Theme Song) [feat. Guest] Band") == ["1"])
+    }
+
     @Test func everyWordMustMatch() {
         #expect(index.search("sweater nekfeu").isEmpty)
     }
@@ -54,22 +59,16 @@ private func track(_ id: String, _ name: String, _ artist: String, _ album: Stri
 }
 
 /// Runs against the real library cache when present (skipped on other machines).
+/// Runs against your own library (Flow's cache) if there is one.
 @Suite struct RealLibrarySearchTests {
     static let snapshot: LibrarySnapshot? = LibraryCache.load()
 
-    @Test(.enabled(if: snapshot != nil)) func realQueries() throws {
-        let snapshot = try #require(Self.snapshot)
-        let index = SearchIndex(tracks: snapshot.tracks)
-        let byID = Dictionary(snapshot.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        func top(_ q: String) -> String { index.search(q, limit: 1).first.flatMap { byID[$0]?.name } ?? "—" }
-
-        let start = Date()
-        for q in ["leslie", "lesley dave", "dave", "pnl", "nekfeu", "neighborhood", "sweater", "bleach"] {
-            let artists = index.searchArtists(q, limit: 3).map { "\($0.name) (\($0.trackIDs.count))" }
-            print("[\(q)] top song: \(top(q)) | artists: \(artists)")
+    @Test(.enabled(if: snapshot?.tracks.isEmpty == false)) func findsSongsByTitleAndArtist() throws {
+        let tracks = try #require(Self.snapshot).tracks
+        let index = SearchIndex(tracks: tracks)
+        for track in tracks.prefix(20) where !track.artist.isEmpty && track.name.contains(where: \.isLetter) {
+            #expect(index.search("\(track.name) \(track.artist)").contains(track.id), "\(track.name)")
         }
-        print("8 queries in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
-        #expect(top("leslie").localizedCaseInsensitiveContains("lesley"))
     }
 }
 
@@ -78,8 +77,13 @@ private func track(_ id: String, _ name: String, _ artist: String, _ album: Stri
         let json = #"{ "quickPlaylist1": "Run" }"#
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
         #expect(settings.quickPlaylist1 == "Run")
-        #expect(settings.mainPlaylist == "All Songs")
+        #expect(settings.mainPlaylist.isEmpty)
         #expect(settings.binding(for: .playPause).app == KeyCombo("space"))
+    }
+
+    @Test func onlySearchAndMiniPlayerAreGlobalByDefault() {
+        let global = ShortcutAction.defaultBindings.filter { $0.value.global != nil }.keys
+        #expect(Set(global) == [.quickSearch, .toggleFloatingPlayer])
     }
 
     @Test func comboDisplay() {
@@ -117,5 +121,56 @@ private func track(_ id: String, _ name: String, _ artist: String, _ album: Stri
         q.playNext("z")
         #expect(q.advance(repeatAll: false) == "z")
         #expect(q.goBack() == "a")
+    }
+}
+
+@Suite struct QueueGuardTests {
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    private func state(_ id: String?, _ status: PlayerState.Status, at position: Double, after seconds: Double) -> PlayerState {
+        var s = PlayerState()
+        s.trackID = id
+        s.status = status
+        s.position = position
+        s.duration = 200
+        s.positionDate = t0.addingTimeInterval(seconds)
+        return s
+    }
+
+    private func decide(_ previous: PlayerState, _ now: PlayerState, waiting: Double? = nil,
+                        library: Bool = false, inMusic: Bool = false) -> QueueGuard.Decision {
+        QueueGuard.decide(previous: previous, now: now, currentID: "mine", waitingFor: waiting,
+                          isInLibrary: library, isMusicFrontmost: inMusic)
+    }
+
+    @Test func autoplayAtTheEndOfASongContinuesTheQueue() {
+        let previous = state("mine", .playing, at: 196, after: 0)
+        // Even if it's a library song, or Music is in front.
+        #expect(decide(previous, state("other", .playing, at: 1, after: 5)) == .advance)
+        #expect(decide(previous, state("other", .playing, at: 1, after: 5), library: true, inMusic: true) == .advance)
+        // Suggested songs may have no readable ID.
+        #expect(decide(previous, state(nil, .playing, at: 0, after: 5)) == .advance)
+    }
+
+    @Test func choosingASongInMusicDropsTheQueue() {
+        let previous = state("mine", .playing, at: 60, after: 0)
+        #expect(decide(previous, state("other", .playing, at: 1, after: 5), library: true) == .abandon)
+        #expect(decide(previous, state("other", .playing, at: 1, after: 5), inMusic: true) == .abandon)
+    }
+
+    @Test func headsetNextMidSongContinuesTheQueue() {
+        #expect(decide(state("mine", .playing, at: 60, after: 0), state("other", .playing, at: 1, after: 5)) == .advance)
+    }
+
+    @Test func slowStartKeepsTheQueue() {
+        let previous = state("mine", .playing, at: 0, after: 0)
+        #expect(decide(previous, state("old", .playing, at: 199, after: 5), waiting: 5, library: true) == .keep)
+        #expect(decide(previous, state("old", .playing, at: 199, after: 16), waiting: 16, library: true) == .advance)
+    }
+
+    @Test func stoppingAndPausing() {
+        #expect(decide(state("mine", .playing, at: 199, after: 0), state(nil, .stopped, at: 0, after: 1)) == .advance)
+        #expect(decide(state("mine", .paused, at: 60, after: 0), state(nil, .stopped, at: 0, after: 1)) == .keep)
+        #expect(decide(state("mine", .playing, at: 60, after: 0), state("mine", .paused, at: 61, after: 1)) == .keep)
     }
 }

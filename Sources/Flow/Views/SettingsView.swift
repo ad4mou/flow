@@ -308,10 +308,10 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                playlistPicker("Shuffle playlist", \.mainPlaylist)
-                playlistPicker("Favourites playlist", \.favouritesPlaylist)
-                playlistPicker("Quick-add playlist 1", \.quickPlaylist1, editableOnly: true)
-                playlistPicker("Quick-add playlist 2", \.quickPlaylist2, editableOnly: true)
+                playlistPicker("Shuffle playlist", \.mainPlaylist, unset: "Whole library")
+                playlistPicker("Favourites playlist", \.favouritesPlaylist, unset: "Automatic")
+                playlistPicker("Quick-add playlist 1", \.quickPlaylist1, unset: "None", editableOnly: true)
+                playlistPicker("Quick-add playlist 2", \.quickPlaylist2, unset: "None", editableOnly: true)
             } header: {
                 Text("Playlists")
             } footer: {
@@ -346,23 +346,27 @@ private struct GeneralSettings: View {
                 LabeledContent("Library cache") {
                     Button("Refresh Now") { model.perform(.refreshLibrary) }
                 }
+                // Flow has no Dock icon or menu bar item by default; ⌘Q also works.
+                LabeledContent("Flow") {
+                    Button("Quit Flow") { NSApp.terminate(nil) }
+                }
             }
         }
         .formStyle(.grouped)
     }
 
     private func playlistPicker(_ title: String, _ keyPath: WritableKeyPath<AppSettings, String>,
-                                editableOnly: Bool = false) -> some View {
+                                unset: String, editableOnly: Bool = false) -> some View {
         let names = model.playlists
             .filter { editableOnly ? $0.isEditable : ($0.kind != .library && !$0.isFolder) }
             .map(\.name)
         let current = model.settings[keyPath: keyPath]
-        let options = names.contains(current) ? names : [current] + names
+        let options = [""] + (current.isEmpty || names.contains(current) ? names : [current] + names)
         return Picker(title, selection: Binding(
             get: { model.settings[keyPath: keyPath] },
             set: { model.settings[keyPath: keyPath] = $0 }
         )) {
-            ForEach(options, id: \.self) { Text($0).tag($0) }
+            ForEach(options, id: \.self) { Text($0.isEmpty ? unset : $0).tag($0) }
         }
     }
 }

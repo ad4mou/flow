@@ -12,26 +12,29 @@ struct NowPlayingBar: View {
         let roomy = width > 760
 
         HStack(spacing: 14) {
-            Button { model.perform(.toggleNowPlaying) } label: {
-                HStack(spacing: 10) {
+            // Cover and title open Now Playing; the artist name opens the artist.
+            HStack(spacing: 10) {
+                Button { model.perform(.toggleNowPlaying) } label: {
                     ArtworkImage(artwork: model.nowPlayingArtwork, size: 40, cornerRadius: 6, preferFull: true)
-                    VStack(alignment: .leading, spacing: 1) {
+                }
+                .buttonStyle(PressableStyle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Button { model.perform(.toggleNowPlaying) } label: {
                         Text(player.trackID == nil ? "Not Playing" : player.name)
                             .font(.system(size: 13, weight: .semibold))
                             .lineLimit(1)
-                        if let track = model.currentTrack {
-                            ArtistLink(model: model, track: track, font: .system(size: 11.5))
-                        } else {
-                            Text(player.trackID == nil ? "Pick something to play" : player.artist)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    }
+                    .buttonStyle(PressableStyle())
+                    if let track = model.currentTrack {
+                        ArtistLink(model: model, track: track, font: .system(size: 11.5))
+                    } else {
+                        Text(player.trackID == nil ? "Pick something to play" : player.artist)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PressableStyle())
             .frame(width: roomy ? 230 : nil, alignment: .leading)
             .frame(maxWidth: roomy ? nil : .infinity, alignment: .leading)
             .help("Now Playing (⌘P)")
@@ -63,7 +66,7 @@ struct NowPlayingBar: View {
                     .buttonStyle(IconButtonStyle(active: player.repeatMode != .off, activeColor: accent))
                     .help("Repeat")
                     Button { model.perform(.showQueue) } label: { Image(systemName: "list.bullet") }
-                        .buttonStyle(IconButtonStyle())
+                        .buttonStyle(IconButtonStyle(active: model.isQueueVisible, activeColor: accent))
                         .help("Queue (⌘U)")
                     VolumeSlider(model: model)
                         .frame(width: 96)
@@ -72,6 +75,10 @@ struct NowPlayingBar: View {
                 .frame(width: 230, alignment: .trailing)
             } else {
                 TransportControls(model: model, size: 28)
+                Button { model.perform(.showQueue) } label: { Image(systemName: "list.bullet") }
+                    .buttonStyle(IconButtonStyle(active: model.isQueueVisible, activeColor: accent))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .help("Queue (⌘U)")
             }
         }
         .padding(.horizontal, 12)

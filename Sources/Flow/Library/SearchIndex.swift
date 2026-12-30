@@ -74,7 +74,10 @@ struct SearchIndex: Sendable {
     /// Matching track IDs, best first.
     func search(_ query: String, limit: Int = .max) -> [String] {
         let foldedQuery = Self.fold(query).trimmingCharacters(in: .whitespaces)
-        let query = Self.words(query)
+        var query = Self.words(query)
+        // "feat." isn't indexed (see init), so a full title typed with it must still match.
+        let withoutFeat = query.filter { !Self.featWords.contains($0) }
+        if !withoutFeat.isEmpty { query = withoutFeat }
         guard !query.isEmpty else { return [] }
 
         var scored: [(id: String, score: Int, order: Int)] = []
@@ -230,6 +233,8 @@ struct SearchIndex: Sendable {
             .split { !$0.isLetter && !$0.isNumber }
             .map { Array($0.utf8) }
     }
+
+    private static let featWords: Set<[UInt8]> = [Array("feat".utf8), Array("ft".utf8)]
 
     /// Matches "(feat. X)" / "[ft. X]" / "(with X)" in a title.
     static let featPattern = #"[\(\[](feat\.?|ft\.?|with) [^\)\]]+[\)\]]"#

@@ -25,6 +25,9 @@ final class Artwork {
 ///   The most recently requested (i.e. on-screen) art goes first, and the rest
 ///   of the library is prefetched in the background when idle.
 /// - Full-size art is only fetched for the song that's playing.
+/// - A song can have its own cover in `~/Library/Application Support/Flow/
+///   track-covers/<persistent ID>.jpg`. It wins over Music's art, which is how
+///   songs downloaded from YouTube (no artwork) get their video's thumbnail.
 @MainActor
 final class ArtworkStore {
     private var entries: [String: Artwork] = [:]
@@ -39,6 +42,13 @@ final class ArtworkStore {
         return url
     }()
 
+    /// Folder of per-song covers, named `<persistent ID>.jpg`.
+    nonisolated static let customDirectory = AppPaths.support.appendingPathComponent("track-covers", isDirectory: true)
+
+    private nonisolated static func customURL(for trackID: String) -> URL {
+        customDirectory.appendingPathComponent("\(trackID).jpg")
+    }
+
     /// The artwork object for a track. Triggers a load the first time.
     func artwork(for track: Track) -> Artwork {
         let key = track.artworkKey
@@ -47,6 +57,10 @@ final class ArtworkStore {
             entries[key] = e
             return e
         }()
+        // A cover added since the last attempt (e.g. a new track-covers file).
+        if entry.state == .missing, FileManager.default.fileExists(atPath: Self.customURL(for: track.id).path) {
+            entry.state = .idle
+        }
         if entry.state == .idle {
             entry.state = .loading
             load(key: key, trackID: track.id, into: entry)
@@ -68,6 +82,10 @@ final class ArtworkStore {
         guard let track else { return nil }
         let entry = artwork(for: track)
         if entry.full != nil { return entry }
+        if let custom = NSImage(contentsOf: Self.customURL(for: track.id)) {
+            entry.full = custom
+            return entry
+        }
         guard let data = try? await MusicController.currentArtwork(),
               let image = NSImage(data: data) else { return entry }
         entry.full = image
@@ -82,8 +100,12 @@ final class ArtworkStore {
 
     private func load(key: String, trackID: String, into entry: Artwork) {
         let url = Self.thumbURL(for: key)
+        let customURL = Self.customURL(for: trackID)
         Task {
             let cached = await Task.detached(priority: .userInitiated) { () -> Processed? in
+                if let custom = try? Data(contentsOf: customURL), let thumb = Self.makeThumbnail(custom) {
+                    return Self.processThumbnail(thumb)
+                }
                 guard let data = try? Data(contentsOf: url) else { return nil }
                 return Self.processThumbnail(data)
             }.value

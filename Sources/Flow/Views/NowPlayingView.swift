@@ -34,6 +34,7 @@ struct NowPlayingView: View {
                                 .font(.system(size: 26, weight: .bold))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                             if let track = model.currentTrack {
                                 ArtistLink(model: model, track: track, font: .system(size: 16))
                             } else {
@@ -61,11 +62,15 @@ struct NowPlayingView: View {
                                  symbol: player.favorited ? "heart.fill" : "heart", active: player.favorited) {
                                 model.perform(.toggleFavourite)
                             }
-                            Chip(model: model, title: model.settings.quickPlaylist1, symbol: "plus") {
-                                model.perform(.addToQuickPlaylist1)
+                            if !model.settings.quickPlaylist1.isEmpty {
+                                Chip(model: model, title: model.settings.quickPlaylist1, symbol: "plus") {
+                                    model.perform(.addToQuickPlaylist1)
+                                }
                             }
-                            Chip(model: model, title: model.settings.quickPlaylist2, symbol: "plus") {
-                                model.perform(.addToQuickPlaylist2)
+                            if !model.settings.quickPlaylist2.isEmpty {
+                                Chip(model: model, title: model.settings.quickPlaylist2, symbol: "plus") {
+                                    model.perform(.addToQuickPlaylist2)
+                                }
                             }
                         }
                     }
@@ -83,7 +88,6 @@ struct NowPlayingView: View {
                         Spacer()
                         Button { model.isNowPlayingPresented = false } label: { Image(systemName: "chevron.down") }
                             .buttonStyle(RoundButtonStyle(size: 36))
-                            .keyboardShortcut(.cancelAction)
                             .help("Close (Esc)")
                     }
                     Spacer()
