@@ -12,15 +12,22 @@ Events and gives it a faster UI.
 
 ## Install
 
-You need macOS 15 or later, the Music app with your library in it, and Apple's
-command line tools **version 26 or later** (free; Flow is built on your own Mac).
+There's no ready-made download yet, so you build it on your Mac. It takes a minute or two once you have Xcode.
+
+You need macOS 15 or later, [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later (free, a large
+download; open it once so it finishes setting up), and the Music app with your library in it.
+The command line tools alone (`xcode-select --install`) aren't enough.
+
+Paste this into the Terminal app:
 
 ```sh
-xcode-select --install            # once, if you don't have the command line tools
 git clone https://github.com/ad4mou/flow.git && cd flow
-scripts/build-app.sh install     # builds and copies Flow to /Applications
+scripts/build-app.sh install     # builds, signs and copies Flow to /Applications
 open -a Flow
 ```
+
+If it says something about `xcodebuild`, missing macros or "Could not initialize build system", run
+`sudo xcode-select -s /Applications/Xcode.app` and try again.
 
 On first launch, macOS asks whether Flow may control Music. Click **Allow**: that's how
 Flow reads your library and plays songs. If you said no, turn it on in System Settings →
