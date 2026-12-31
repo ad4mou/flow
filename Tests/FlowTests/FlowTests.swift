@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import Flow
 
@@ -172,5 +173,76 @@ private func track(_ id: String, _ name: String, _ artist: String, _ album: Stri
         #expect(decide(state("mine", .playing, at: 199, after: 0), state(nil, .stopped, at: 0, after: 1)) == .advance)
         #expect(decide(state("mine", .paused, at: 60, after: 0), state(nil, .stopped, at: 0, after: 1)) == .keep)
         #expect(decide(state("mine", .playing, at: 60, after: 0), state("mine", .paused, at: 61, after: 1)) == .keep)
+    }
+}
+
+@Suite struct MiniPlayerTests {
+    let size = NSSize(width: 340, height: 92)
+    let laptop = NSRect(x: 0, y: 0, width: 1512, height: 949)
+    let display = NSRect(x: 1512, y: -100, width: 1920, height: 1050)
+
+    @Test func startsAtTheBottomRight() {
+        #expect(PanelPlacement().origin(size: size, in: laptop) == NSPoint(x: 1152, y: 20))
+        #expect(PanelPlacement().origin(size: size, in: display) == NSPoint(x: 3072, y: -80))
+    }
+
+    @Test func keepsItsCornerOnAnotherScreen() {
+        let frame = NSRect(origin: NSPoint(x: 30, y: 949 - 92 - 40), size: size)
+        let placement = PanelPlacement(frame: frame, in: laptop)
+        #expect(placement.origin(size: size, in: laptop) == frame.origin)
+        #expect(placement.origin(size: size, in: display) == NSPoint(x: 1542, y: 950 - 92 - 40))
+    }
+
+    @Test func neverLandsOffScreen() {
+        let placement = PanelPlacement(frame: NSRect(origin: NSPoint(x: 1400, y: -50), size: size), in: laptop)
+        #expect(placement.origin(size: size, in: laptop) == NSPoint(x: 1172, y: 0))
+    }
+
+    /// Drags the real mini player by its title with mouse events.
+    @MainActor @Test func draggingTheTitleMovesThePlayer() async throws {
+        _ = NSApplication.shared
+        var saved = 0
+        let panel = FloatingPanel(size: size, movable: false)
+        let dragger = PanelDragger()
+        dragger.panel = panel
+        dragger.onEnd = { _ in saved += 1 }
+        panel.contentView = NSHostingView(rootView: FloatingPlayerView(model: AppModel(), dragger: dragger))
+        panel.setFrameOrigin(NSPoint(x: 100, y: 100))
+        panel.alphaValue = 0.01
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+
+        // The title and the gaps drag; the cover and the buttons don't.
+        func drags(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            panel.contentView?.hitTest(NSPoint(x: x, y: size.height - y)) is PanelDragArea.Area
+        }
+        #expect(drags(110, 25), "title")
+        #expect(drags(280, 25), "beside the title")
+        #expect(drags(5, 46), "edge")
+        #expect(!drags(46, 46), "cover")
+        #expect(!drags(98, 65), "previous button")
+
+        func send(_ type: NSEvent.EventType, _ p: NSPoint) throws {
+            dragger.mouse = { p }
+            let local = NSPoint(x: p.x - panel.frame.minX, y: p.y - panel.frame.minY)
+            panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: local, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)))
+        }
+        // A click alone neither moves it nor saves a position.
+        let start = panel.frame.origin
+        let grab = NSPoint(x: start.x + 110, y: start.y + size.height - 25)
+        try send(.leftMouseDown, grab)
+        try send(.leftMouseUp, grab)
+        #expect(panel.frame.origin == start && saved == 0)
+
+        try send(.leftMouseDown, grab)
+        for step in 1...10 {
+            try send(.leftMouseDragged, NSPoint(x: grab.x + CGFloat(step * 20), y: grab.y + CGFloat(step * 5)))
+        }
+        try send(.leftMouseUp, NSPoint(x: grab.x + 200, y: grab.y + 50))
+        #expect(panel.frame.origin == NSPoint(x: start.x + 200, y: start.y + 50))
+        #expect(saved == 1)
     }
 }

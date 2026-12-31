@@ -12,31 +12,12 @@ gives you a quicker window, search bar and mini player. Free and open source.
 
 ## Install
 
-There's no ready-made download yet, so your Mac builds Flow from this code. You don't need to
-know how to code: once Xcode is installed, you paste three lines and wait a minute or two.
-
-**You need**
-- macOS 15 or later
-- Songs or playlists saved in your library in the Music app
-- [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later, Apple's free developer app. It's a
-  large download. Open it once and let it finish setting up. (The command line tools alone,
-  `xcode-select --install`, aren't enough.)
-
-**Then** open the Terminal app (press ⌘Space and type "Terminal"), paste this and press Return:
-
-```sh
-cd ~ && git clone https://github.com/ad4mou/flow.git && cd flow
-scripts/build-app.sh install     # builds, signs and copies Flow to /Applications
-open -a Flow
-```
-
-If it stops with something about `xcodebuild`, missing macros or "Could not initialize build system", run
-`sudo xcode-select -s /Applications/Xcode.app` (it asks for your Mac password), then
-`cd ~/flow` and the last two lines again.
-
-On first launch, macOS asks whether Flow may control Music. Click **Allow**: that's how
-Flow reads your library and plays songs. If you said no, turn it on in System Settings →
-Privacy & Security → Automation.
+1. **[Download Flow for Mac](https://github.com/ad4mou/flow/releases/latest/download/Flow.dmg)**.
+   You need macOS 15 or later (Apple Silicon or Intel) and songs saved in your library in the Music app.
+2. Open the file and drag Flow to Applications.
+3. Open Flow and click **Allow** when macOS asks whether it may control Music. That's how Flow reads
+   your library and plays songs. If you said no, turn it on in System Settings → Privacy &
+   Security → Automation.
 
 Flow has no Dock icon. Open it again (Spotlight, Raycast…) to bring its window back, and
 quit it with ⌘Q or in Settings.
@@ -44,14 +25,10 @@ quit it with ⌘Q or in Settings.
 Optional: in Settings (⌘,) → General, choose which playlist the Shuffle button plays (the
 whole library by default) and up to two playlists to add songs to with one shortcut.
 
-**To update** later, paste this and open Flow again:
-
-```sh
-cd ~/flow && git pull && scripts/build-app.sh install
-```
+**To update**, quit Flow, download it again and replace the old one. Flow doesn't update itself.
 
 **To uninstall**, quit Flow and delete `/Applications/Flow.app`,
-`~/Library/Application Support/Flow`, `~/Library/Caches/Flow` and the `flow` folder in your home folder.
+`~/Library/Application Support/Flow` and `~/Library/Caches/Flow`.
 
 ## Getting started
 
@@ -84,7 +61,8 @@ up online is artist photos: it sends artist names to Apple.
 - **Mini player: ⌃A.** A quick pop-up with the cover, controls and progress. While it's
   up it has the keyboard, so every Flow shortcut works: ⌘→ / ⌘← skip, Space pauses,
   ⌘L favourites, ⇧⌘G adds to your quick-add playlist, and typing a letter starts a
-  search. It goes away on ⌃A again, Esc, a click elsewhere or switching app. Drag it where you like; it remembers.
+  search. It goes away on ⌃A again, Esc, a click elsewhere or switching app. Drag it by the song title;
+  it stays in that corner, on any screen.
 - **Raycast / Alfred / Shortcuts** can open these URLs:
 
   | URL | Does |
@@ -117,9 +95,9 @@ Click any artist name (in song lists, the player bar or Now Playing) to open the
   default **Album** theme takes its colours from the playing song's cover. There are 10
   more themes, any accent colour, a calm↔vivid slider, dark or light, 4 font styles and 3
   row densities (Settings → Appearance).
-- **Playlist covers.** Each playlist has its own artwork, saved in
-  `~/Library/Application Support/Flow/covers/<playlist id>.jpg`. Right-click a playlist →
-  **Customise Cover…** to choose your own image, an album mosaic, or a symbol/emoji on a gradient.
+- **Playlist covers.** Playlists show a mosaic of their album art, or an icon if Flow knows the name
+  (like "Gym" or "Work"). Right-click a playlist → **Customise Cover…** to choose your own image,
+  or a symbol or emoji on a gradient.
 - **Artist photos** come from Apple Music. Flow finds the artist through the iTunes Search
   API and checks it against the album names in your library, so two artists called "Dave"
   don't get mixed up. They're cached in `~/Library/Caches/Flow/artists`.
@@ -170,7 +148,11 @@ subscription tracks that only Music can play.
 
 ## Build & run
 
+You need [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later, opened once so it finishes
+setting up. The command line tools alone aren't enough.
+
 ```sh
+git clone https://github.com/ad4mou/flow.git && cd flow
 scripts/build-app.sh          # release build → build/Flow.app
 scripts/build-app.sh install  # …and install it in /Applications (Raycast, Spotlight)
 open build/Flow.app
@@ -180,6 +162,12 @@ swift test                    # unit tests (search, settings, queue)
 The build script signs with your *Apple Development* certificate if you have one, so macOS
 remembers the Music permission across rebuilds. Without one it signs ad hoc, which works
 too, but macOS may ask for the permission again after each rebuild.
+
+If it stops with something about `xcodebuild`, missing macros or "Could not initialize build system", run
+`sudo xcode-select -s /Applications/Xcode.app` and try again.
+
+`scripts/release.sh` makes the download: a signed DMG, notarized by Apple. It needs a paid
+Apple Developer account.
 
 ## Why Flow has its own queue
 
@@ -213,7 +201,8 @@ anyway, Flow goes back to your queue (`App/QueueGuard.swift`).
 ```
 Sources/Flow/
   App/        FlowApp (scenes, menus, flow:// URLs), AppModel (state + every action),
-              PlaybackQueue, QueueGuard, Panels (search bar + mini player windows), Log
+              PlaybackQueue, QueueGuard, Panels (search bar + mini player windows),
+              PanelPlacement (dragging the mini player), Log
   Music/      ScriptRunner (NSAppleScript), MusicController (commands), LibraryReader (JXA bulk read)
   Library/    Models, SearchIndex (fuzzy search), LibraryCache, ArtworkStore (lazy art + colours),
               ArtistImageStore (Apple Music artist photos)

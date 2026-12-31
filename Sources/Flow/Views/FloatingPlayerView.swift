@@ -6,6 +6,7 @@ import SwiftUI
 /// Click the cover to open Flow.
 struct FloatingPlayerView: View {
     let model: AppModel
+    let dragger: PanelDragger
     @State private var hovering = false
 
     var body: some View {
@@ -29,6 +30,7 @@ struct FloatingPlayerView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                .allowsHitTesting(false) // dragging the title moves the player
 
                 HStack(spacing: 16) {
                     Button { model.perform(.previousTrack) } label: { Image(systemName: "backward.fill") }
@@ -71,6 +73,7 @@ struct FloatingPlayerView: View {
                 .help("Hide (Esc)")
             }
         }
+        .background { PanelDragArea(dragger: dragger) }
         .background {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(LinearGradient(colors: [accent.opacity(0.28), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))

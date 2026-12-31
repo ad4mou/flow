@@ -339,6 +339,12 @@ private struct GeneralSettings: View {
                 ))
             }
 
+            Section("Mini Player") {
+                LabeledContent("Position") {
+                    Button("Reset to Bottom Right") { PanelPlacement.reset() }
+                }
+            }
+
             Section("Files") {
                 LabeledContent("Settings") {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.settings]) }

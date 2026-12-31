@@ -153,6 +153,10 @@ final class FloatingPlayerController {
     func show() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        // On the screen you're using.
+        if let screen = NSScreen.main?.visibleFrame {
+            panel.setFrameOrigin(PanelPlacement.saved.origin(size: panel.frame.size, in: screen))
+        }
         panel.present()
     }
 
@@ -161,19 +165,20 @@ final class FloatingPlayerController {
     }
 
     private func makePanel() -> FloatingPanel {
-        let size = NSSize(width: 340, height: 92)
-        let panel = FloatingPanel(size: size, movable: true)
-        panel.contentView = NSHostingView(rootView: FloatingPlayerView(model: model))
+        let panel = FloatingPanel(size: NSSize(width: 340, height: 92), movable: false)
+        let dragger = PanelDragger()
+        dragger.panel = panel
+        // Remembers where you drag it.
+        dragger.onEnd = { panel in
+            guard let screen = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+            PanelPlacement.saved = PanelPlacement(frame: panel.frame, in: screen)
+        }
+        panel.contentView = NSHostingView(rootView: FloatingPlayerView(model: model, dragger: dragger))
         panel.onEscape = { [weak self] in
             self?.hide()
             self?.model.restoreMainWindowFocus()
         }
         panel.onFocusLost = { [weak self] in self?.hide() }
-        // Remembers where you drag it.
-        panel.setFrameAutosaveName("FlowFloatingPlayer")
-        if !panel.setFrameUsingName("FlowFloatingPlayer"), let screen = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: screen.maxX - size.width - 20, y: screen.minY + 20))
-        }
         return panel
     }
 }
